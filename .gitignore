@@ -1,0 +1,17 @@
+# Entorno y generados
+.venv/
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+
+# Datos personales o de la sesión: NUNCA subir
+perfil_navegador/
+resultados/
+exploracion/
+facturas_descargadas/
+Planillas/*
+!Planillas/.gitkeep
+configuracion.json
+detener.flag
