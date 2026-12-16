@@ -5,8 +5,9 @@ Asistente de Tributos Intendencia Montevideo.
 Sin argumentos abre la ventana gráfica. Con argumentos corre un programa por línea de comandos:
 
     migf facturas <opciones>   igual que descargar_facturas_migf.py (abrir, explorar, descargar ["TIPO"])
-    migf agregar  <opciones>   igual que agregar_cuentas_migf.py   (revisar, explorar, cargar N|todas)
+    migf agregar  <opciones>   igual que agregar_cuentas_migf.py   ([tributos] revisar, explorar, cargar N|todas)
     migf quitar   <opciones>   igual que eliminar_cuentas_migf.py  (revisar, eliminar <cuenta>... | todas)
+    migf drive    <opciones>   igual que drive_migf.py             (elegir [carpeta], bajar ID "NOMBRE")
     migf ayuda                 este mensaje
 
 Para ver las opciones de cada uno:  migf facturas ayuda | migf agregar ayuda | migf quitar ayuda
@@ -18,7 +19,21 @@ PROGRAMAS = {
     "facturas": "descargar_facturas_migf",
     "agregar": "agregar_cuentas_migf",
     "quitar": "eliminar_cuentas_migf",
+    "drive": "drive_migf",
 }
+
+
+def recordar_ubicacion():
+    """El actualizador busca el exe en la carpeta anotada aquí (solo en el exe, no desde Python)."""
+    if not getattr(sys, "frozen", False):
+        return
+    try:
+        from pathlib import Path
+        datos = Path(os.environ.get("LOCALAPPDATA", "")) / "Asistente de Tributos Intendencia Montevideo"
+        datos.mkdir(parents=True, exist_ok=True)
+        (datos / "ubicacion.txt").write_text(str(Path(sys.executable).parent), encoding="utf-8")
+    except OSError:
+        pass
 
 
 def main():
@@ -26,7 +41,16 @@ def main():
     for nombre in ("stdout", "stderr"):
         if getattr(sys, nombre) is None:
             setattr(sys, nombre, open(os.devnull, "w", encoding="utf-8"))
+        else:
+            # Empaquetado ignora PYTHONUNBUFFERED: sin esto la ventana recibe los mensajes tarde y
+            # desordenados (los errores antes que los avisos que los precedieron).
+            # También ignora PYTHONIOENCODING: sin utf-8 la ventana mostraba "p�gina" en vez de "página".
+            try:
+                getattr(sys, nombre).reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
+            except (AttributeError, ValueError):
+                pass
     args = sys.argv[1:]
+    recordar_ubicacion()
     from descargar_facturas_migf import ejecutar
 
     if args[:1] == ["--probar-navegador"]:  # verificación del empaquetado: abre el navegador y lo cierra

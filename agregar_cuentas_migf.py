@@ -1,39 +1,71 @@
 #!/usr/bin/env python3
 """
-Agrega a "Mi gestión de facturas" las cuentas de Contribución Inmobiliaria de una planilla.
+Agrega a "Mi gestión de facturas" las cuentas de una planilla: de Contribución Inmobiliaria
+(por defecto) o de Tributos Domiciliarios (anteponiendo "tributos").
 
 Instalación (una sola vez, además de lo que pide descargar_facturas_migf.py):
     pip install openpyxl
 
 Uso (en este orden):
-    python agregar_cuentas_migf.py revisar      # sin navegador: muestra qué se cargaría
-    python agregar_cuentas_migf.py explorar     # abre el formulario y lo captura, SIN guardar
-    python agregar_cuentas_migf.py cargar 1     # carga de prueba: una sola cuenta
-    python agregar_cuentas_migf.py cargar todas # carga todas las pendientes
+    python agregar_cuentas_migf.py revisar               # sin navegador: muestra qué se cargaría
+    python agregar_cuentas_migf.py explorar              # abre el formulario y lo captura, SIN guardar
+    python agregar_cuentas_migf.py cargar 1              # carga de prueba: una sola cuenta
+    python agregar_cuentas_migf.py cargar todas          # carga todas las pendientes
+    python agregar_cuentas_migf.py tributos revisar      # lo mismo, para Tributos Domiciliarios
 
 Si una fila no se puede cargar, se anota la causa y se sigue con la siguiente.
-Se lee la primera hoja de la planilla (la cuota más reciente), solo la grilla de arriba: lo que
-está bajo "NO PAGAR o PAGAN LOS PROP." no se carga. La unidad sale del final de la
+Se lee la primera hoja de la planilla (la más reciente), solo la grilla de arriba: lo que
+está bajo "NO PAGAR o PAGAN LOS ..." no se carga. La unidad sale del final de la
 columna DIRECCIÓN. El resultado de cada fila queda en resultados/; lo ya agregado no se repite.
 """
 import csv
 import os
 import re
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import openpyxl
 
 from descargar_facturas_migf import (
     BASE, START_URL, completar_credenciales, detener_pedido, ejecutar, esperar_login_completo,
-    lanzar_navegador, normalizar, sync_playwright, volcar_pantalla,
+    ir_a, lanzar_navegador, listar_cuentas, normalizar, sync_playwright, volcar_pantalla,
 )
 
-PLANILLA = Path(os.environ.get("MIGF_PLANILLA") or BASE / "Planillas" / "Copia de Contribución.xlsx")
 RESULTADOS = BASE / "resultados"
-VISTA_PREVIA = RESULTADOS / "vista_previa.csv"
-REGISTRO = RESULTADOS / "cuentas_agregadas.csv"
-TIPO = "Contribución inmobiliaria"
+# Cada tipo de cuenta tiene su planilla, su opción en el desplegable "Tipo de cuenta" del sitio y sus
+# propios archivos de resultados (lo agregado de un tipo no se mezcla con el otro).
+TIPOS = {
+    "contribucion": {
+        "nombre": "Contribución inmobiliaria",
+        "planilla": Path(os.environ.get("MIGF_PLANILLA") or BASE / "Planillas" / "Copia de Contribución.xlsx"),
+        "vista_previa": RESULTADOS / "vista_previa.csv",
+        "registro": RESULTADOS / "cuentas_agregadas.csv",
+        "verificacion": RESULTADOS / "verificacion.csv",
+        "unidad_obligatoria": True,
+    },
+    "tributos": {
+        "nombre": "Tributos domiciliarios",
+        "planilla": Path(os.environ.get("MIGF_PLANILLA_TRIBUTOS")
+                         or BASE / "Planillas" / "Tributos domiciliarios.xlsx"),
+        "vista_previa": RESULTADOS / "vista_previa_tributos.csv",
+        "registro": RESULTADOS / "cuentas_agregadas_tributos.csv",
+        "verificacion": RESULTADOS / "verificacion_tributos.csv",
+        "unidad_obligatoria": False,  # la cuenta corriente ya identifica la unidad: si no se lee, se avisa y se carga
+    },
+}
+
+
+def usar_tipo(clave):
+    """Fija el tipo de cuenta con el que trabajan las demás funciones."""
+    global TIPO_CLAVE, TIPO, PLANILLA, VISTA_PREVIA, REGISTRO, VERIFICACION
+    TIPO_CLAVE = clave
+    datos = TIPOS[clave]
+    TIPO, PLANILLA = datos["nombre"], datos["planilla"]
+    VISTA_PREVIA, REGISTRO, VERIFICACION = datos["vista_previa"], datos["registro"], datos["verificacion"]
+
+
+usar_tipo("contribucion")
 MAX_SIN_RESPUESTA = 10  # errores seguidos que indican que el sitio o el programa fallan
 
 UNIDAD = re.compile(
@@ -74,23 +106,26 @@ def leer_planilla(no_pagar=False):
     corte = next((n for n, fila in enumerate(hoja.iter_rows(values_only=True), start=1)
                   if normalizar(texto(fila[col["direccion"]])).startswith("no pagar o pagan")), None)
     if corte is None:
-        sys.exit('>> No se encontró la fila "NO PAGAR o PAGAN LOS PROP." en la planilla: no se hace nada.')
+        sys.exit(f'>> No se encontró la fila "NO PAGAR o PAGAN LOS ..." en la planilla {PLANILLA.name}: '
+                 "no se hace nada.")
     for numero, fila in enumerate(hoja.iter_rows(min_row=2, values_only=True), start=2):
         direccion, padron, cuenta, comentarios = (texto(fila[i]) for i in col.values())
         if numero == corte or (numero > corte) != no_pagar or not (direccion or padron or cuenta):
             continue
+        if normalizar(direccion).startswith("pagamos nosotros") and not (padron or cuenta):
+            continue  # título de la grilla de arriba (planilla de Tributos)
         unidad, problema = extraer_unidad(direccion)
         motivos = []
         if not cuenta.isdigit():
             motivos.append("cuenta corriente vacía o no numérica")
         if not padron.isdigit():
             motivos.append("padrón vacío o no numérico")
+        avisos = []
         if problema:
-            motivos.append(problema)
+            (motivos if TIPOS[TIPO_CLAVE]["unidad_obligatoria"] else avisos).append(problema)
         if not motivos and cuenta in vistas:
             motivos.append("cuenta repetida en la planilla")
         vistas.add(cuenta)
-        avisos = []
         if re.search(r"no administr|no pagar", f"{comentarios} {direccion}", re.I):
             avisos.append("OJO: dice 'no administramos' o 'no pagar'")
         if unidad and not unidad.isdigit():
@@ -115,18 +150,24 @@ def escribir_csv(ruta, filas, modo="w"):
         w.writerows(filas)
 
 
-def ya_agregadas():
+def ultimo_estado():
+    """Estado de cada cuenta según la ÚLTIMA línea del registro (una cuenta puede aparecer varias veces:
+    reintentos, o "no figura" cuando la verificación no la encontró en Mis cuentas)."""
     if not REGISTRO.exists():
-        return set()
+        return {}
     with REGISTRO.open(encoding="utf-8-sig", newline="") as f:
-        return {r["cuenta"] for r in csv.DictReader(f, delimiter=";") if r["estado"] == "agregada"}
+        return {r["cuenta"]: r["estado"] for r in csv.DictReader(f, delimiter=";") if r["estado"] != "omitida"}
+
+
+def ya_agregadas():
+    return {c for c, estado in ultimo_estado().items() if estado == "agregada"}
 
 
 def revisar():
     hoja, filas = leer_planilla()
     cargar = [f for f in filas if f["estado"] == "cargar"]
     escribir_csv(VISTA_PREVIA, filas)
-    print(f">> Hoja '{hoja}': {len(filas)} filas con datos.")
+    print(f">> {TIPO} · planilla {PLANILLA.name}, hoja '{hoja}': {len(filas)} filas con datos.")
     print(f"   Para cargar: {len(cargar)}   Omitidas: {len(filas) - len(cargar)}")
     print(f"   Para cargar sin unidad: {sum(not f['unidad'] for f in cargar)}")
     print(f"   Para cargar con 'no administramos/no pagar': {sum('OJO' in f['nota'] for f in cargar)}")
@@ -134,18 +175,24 @@ def revisar():
 
 
 def campo(page, etiqueta):
-    """Campo de texto por su etiqueta; si no está asociada, el primer input que la sigue."""
+    """Campo de texto VISIBLE por su etiqueta; si no está asociada, el primer input que la sigue.
+    Solo visibles: el formulario puede tener campos ocultos de otro tipo de cuenta con la misma etiqueta."""
     patron = re.compile(rf"^\s*{etiqueta}\s*[:*]?\s*$", re.I)
-    marca = page.get_by_text(patron).first
+    marca = page.get_by_text(patron).filter(visible=True).first
     siguiente = marca.locator(
         "xpath=following::input[not(@type='hidden') and not(@type='submit') and not(@type='button')][1]"
     )
-    return page.get_by_label(patron).or_(siguiente).first
+    return page.get_by_label(patron).or_(siguiente).filter(visible=True).first
+
+
+def hay_campo(page, etiqueta):
+    patron = re.compile(rf"^\s*{etiqueta}\s*[:*]?\s*$", re.I)
+    return page.get_by_text(patron).filter(visible=True).count() > 0
 
 
 def abrir_formulario(page):
-    """Mis cuentas -> Agregar cuenta -> tipo Contribución inmobiliaria."""
-    page.goto(START_URL)
+    """Mis cuentas -> Agregar cuenta -> el tipo elegido (Contribución inmobiliaria o Tributos domiciliarios)."""
+    ir_a(page, START_URL)
     page.get_by_role("button", name="Agregar cuenta").click()
     lista = page.locator("select").filter(has=page.locator("option", has_text=TIPO))
     lista.select_option(label=TIPO)
@@ -159,22 +206,29 @@ def agregar(page, f):
     abrir_formulario(page)
     campo(page, "Cuenta corriente").fill(f["cuenta"])
     campo(page, "Padr[oó]n").fill(f["padron"])
-    if f["unidad"]:
+    # Solo si el formulario de este tipo tiene el campo Unidad (no se sabe si el de Tributos lo trae)
+    if f["unidad"] and hay_campo(page, "Unidad"):
         campo(page, "Unidad").fill(f["unidad"])
     page.get_by_role("button", name="Guardar").click()
 
     errores = page.locator(".ui-messages-error, .ui-message-error, .ui-growl-message, .alert-danger")
     exito = page.get_by_text("Cuenta registrada con éxito")
+    # La confirmación muestra "Datos de la cuenta" con la cuenta corriente recién cargada: se exige verla,
+    # para no tomar como éxito un cartel que haya quedado de una cuenta anterior.
+    cuenta_confirmada = page.get_by_text(re.compile(rf"^\s*0*{re.escape(f['cuenta'].lstrip('0'))}\s*$"))
     confirmacion = page.locator(".ui-confirm-dialog:visible .ui-confirm-dialog-message")
     for _ in range(60):  # hasta ~30 s
         page.wait_for_timeout(500)
-        if exito.first.is_visible():
+        if exito.first.is_visible() and cuenta_confirmada.filter(visible=True).count():
             return "agregada", ""
         if confirmacion.count():  # nunca se confirma: lo decide una persona
             pregunta = " ".join(confirmacion.first.inner_text().split())
             return "rechazada", f"el sitio pide confirmación (no se confirmó): {pregunta}"
         if errores.first.is_visible():
-            return "rechazada", " ".join(errores.first.inner_text().split())
+            error = " ".join(errores.first.inner_text().split())
+            if "ya está registrada" in error.lower():  # ya figura en Mis cuentas: no hay nada que hacer
+                return "agregada", f"ya estaba registrada ({error})"
+            return "rechazada", error
     volcar_pantalla(page, f"alta_sin_confirmar_fila{f['fila']}")
     return "revisar", "el sitio no confirmó ni rechazó; hay captura en exploracion/"
 
@@ -232,23 +286,104 @@ def cargar(page, pendientes):
     print(f"\n>> Registro en {REGISTRO}.")
 
 
-AYUDA = """agregar_cuentas_migf.py: carga en "Mi gestión de facturas" las cuentas de Contribución Inmobiliaria
-de la planilla (solo la grilla de arriba de la primera hoja).
+def sin_ceros(cuenta):
+    return cuenta.strip().lstrip("0") or "0"
+
+
+def verificar(page):
+    """Recorre TODAS las páginas de Mis cuentas y controla que cada cuenta a cargar de la planilla
+    (grilla de arriba) figure ahí con el tipo correcto. Solo lee: no agrega ni quita nada.
+    Las que el registro daba por agregadas y no aparecen se anotan "no figura", así "Cargar" las
+    vuelve a intentar."""
+    filas = [f for f in leer_planilla()[1] if f["estado"] == "cargar"]
+    print(f">> {len(filas)} cuentas de la planilla a controlar ({TIPO}). Se recorre Mis cuentas página por página…")
+
+    def avisar(pagina, cantidad):
+        if pagina % 5 == 0:
+            print(f"   … página {pagina} ({cantidad} cuentas leídas)")
+        return detener_pedido()
+
+    sitio = listar_cuentas(page, avisar)
+    if detener_pedido():
+        print(">> Detenido a pedido antes de terminar de leer Mis cuentas: no se anotó nada.")
+        return
+    print(f">> Mis cuentas: {len(sitio)} cuentas en {max((p for p, _, _ in sitio), default=0)} páginas.")
+    tipo_buscado = normalizar(TIPO)
+    todas = {sin_ceros(c): t for _, c, t in sitio}
+    del_tipo = {c for c, t in todas.items() if tipo_buscado in normalizar(t)}
+    estados = ultimo_estado()
+
+    detalle, no_figuran = [], []
+    for f in filas:
+        clave, registro = sin_ceros(f["cuenta"]), estados.get(f["cuenta"], "")
+        if clave in del_tipo:
+            resultado = "está"
+        elif clave in todas:
+            resultado = f"está pero como {todas[clave]}"
+        else:
+            resultado = "falta"
+            if registro == "agregada":
+                no_figuran.append(f)
+        detalle.append({"fila": f["fila"], "direccion": f["direccion"], "padron": f["padron"], "cuenta": f["cuenta"],
+                        "registro": registro or "(nunca se intentó)", "resultado": resultado})
+    en_planilla = {sin_ceros(f["cuenta"]) for f in filas}
+    sobrantes = sorted(c for c in del_tipo if c not in en_planilla)
+    for c in sobrantes:
+        detalle.append({"fila": "", "direccion": "", "padron": "", "cuenta": c, "registro": "",
+                        "resultado": "en Mis cuentas pero no en la grilla de arriba de la planilla"})
+    escribir_csv(VERIFICACION, detalle)
+
+    if no_figuran:
+        hoy = datetime.now().strftime("%d/%m/%Y")
+        escribir_csv(REGISTRO, [{**f, "estado": "no figura",
+                                 "nota": f"verificación {hoy}: no aparece en Mis cuentas; Cargar la vuelve a intentar"}
+                                for f in no_figuran], modo="a")
+    faltan = [d for d in detalle if d["resultado"] == "falta"]
+    otro_tipo = [d for d in detalle if d["resultado"].startswith("está pero")]
+    print()
+    print(f">> Están en Mis cuentas: {sum(d['resultado'] == 'está' for d in detalle)} de {len(filas)}")
+    print(f">> Faltan: {len(faltan)}" + (f" (de ellas, {len(no_figuran)} figuraban como agregadas en el registro: "
+                                          "quedan pendientes y \"Cargar\" las vuelve a intentar)" if no_figuran else ""))
+    for d in faltan[:40]:
+        print(f"   - fila {d['fila']}: cuenta {d['cuenta']} · {d['direccion']} · registro: {d['registro']}")
+    if len(faltan) > 40:
+        print(f"   … y {len(faltan) - 40} más (ver el detalle).")
+    if otro_tipo:
+        print(f"!! Con otro tipo de cuenta en el sitio: {len(otro_tipo)}: "
+              + ", ".join(f"{d['cuenta']} ({d['resultado'][15:]})" for d in otro_tipo[:20]))
+    if sobrantes:
+        print(f">> En Mis cuentas como {TIPO} pero no en la grilla de arriba de la planilla: {len(sobrantes)}: "
+              + ", ".join(sobrantes[:30]) + (" …" if len(sobrantes) > 30 else ""))
+    print(f">> Detalle en {VERIFICACION} (se abre con Excel). No se modificó nada en el sitio.")
+
+
+AYUDA = """agregar_cuentas_migf.py: carga en "Mi gestión de facturas" las cuentas de la planilla
+(solo la grilla de arriba, "PAGAMOS NOSOTROS", de la primera hoja).
+
+Tipo de cuenta (opcional, va primero):
+  contribucion    Contribución inmobiliaria (si no se indica). Planilla: Planillas/Copia de Contribución.xlsx
+  tributos        Tributos domiciliarios. Planilla: Planillas/Tributos domiciliarios.xlsx
 
 Opciones:
-  revisar         Sin abrir el navegador: muestra qué se cargaría y qué se omite (vista_previa.csv).
+  revisar         Sin abrir el navegador: muestra qué se cargaría y qué se omite (vista previa).
   explorar        Abre el formulario "Agregar cuenta" y lo captura en exploracion/. No guarda nada.
   cargar N        Carga las primeras N cuentas pendientes (por ejemplo "cargar 1" como prueba).
   cargar todas    Carga todas las cuentas pendientes.
+  verificar       Recorre Mis cuentas y controla que las cuentas de la planilla estén ahí con ese
+                  tipo. Solo lee. Las que el registro daba por agregadas y no están quedan
+                  pendientes para volver a cargarlas. Detalle en resultados/verificacion[_tributos].csv.
   ayuda           Muestra este mensaje.
 
 Si una fila falla, se anota la causa y se sigue con la siguiente. Lo ya agregado no se repite.
-Resultados en resultados/cuentas_agregadas.csv.
+Resultados en resultados/cuentas_agregadas.csv (Contribución) y
+resultados/cuentas_agregadas_tributos.csv (Tributos domiciliarios).
 
 Ejemplos:
   python agregar_cuentas_migf.py revisar
   python agregar_cuentas_migf.py cargar 1
-  python agregar_cuentas_migf.py cargar todas
+  python agregar_cuentas_migf.py tributos revisar
+  python agregar_cuentas_migf.py tributos cargar todas
+  python agregar_cuentas_migf.py tributos verificar
 """
 
 
@@ -257,10 +392,13 @@ def main():
     if args[:1] in (["ayuda"], ["--ayuda"], ["-h"], ["--help"], ["help"]):
         print(AYUDA)
         return
+    if args[:1] and args[0] in TIPOS:
+        usar_tipo(args.pop(0))
+    print(f">> Tipo de cuenta: {TIPO}")
     limite = None
     if len(args) == 2 and args[0] == "cargar" and (args[1] == "todas" or args[1].isdigit()):
         limite = None if args[1] == "todas" else int(args[1])
-    elif args not in (["revisar"], ["explorar"]):
+    elif args not in (["revisar"], ["explorar"], ["verificar"]):
         sys.exit(AYUDA)
 
     if args[0] == "revisar":
@@ -283,15 +421,17 @@ def main():
         ctx = lanzar_navegador(p)
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
         page.on("dialog", lambda d: d.dismiss())
-        page.goto(START_URL)
+        ir_a(page, START_URL)
         completar_credenciales(page)
         esperar_login_completo(page)
         if args[0] == "explorar":
             try:
                 abrir_formulario(page)
             finally:
-                volcar_pantalla(page, "agregar_cuenta")
+                volcar_pantalla(page, f"agregar_cuenta_{TIPO_CLAVE}")
             print(">> Formulario capturado en exploracion/. No se guardó nada.")
+        elif args[0] == "verificar":
+            verificar(page)
         else:
             cargar(page, pendientes)
         ctx.close()
