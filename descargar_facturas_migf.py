@@ -12,7 +12,9 @@ Uso:
     python descargar_facturas_migf.py explorar    # 1.ª vez: mapea "Mis cuentas" y la pantalla de cada cuenta
     python descargar_facturas_migf.py descargar   # recorre las cuentas e intenta descargar los PDF
     python descargar_facturas_migf.py descargar "TRIBUTOS DOMICILIARIOS"   # solo ese tipo de cuenta
-Cada PDF se guarda en facturas_descargadas/<Tipo de cuenta>/.
+    python descargar_facturas_migf.py descargar "ADICIONAL MERCANTIL"      # solo las de Adicional Mercantil
+Cada PDF se guarda en facturas_descargadas/<Tipo de cuenta>/. Las cuentas "Tributos domiciliarios" cuya
+factura tiene el concepto "ADICIONAL MERCANTIL" son de Adicional Mercantil y van a su propia carpeta.
 El filtro compara con la columna "Tipo de cuenta"; acepta parte del nombre y no distingue
 mayúsculas ni tildes.
 
@@ -30,6 +32,7 @@ import os
 import sys
 import traceback
 import unicodedata
+import zlib
 from datetime import datetime
 from pathlib import Path
 
@@ -49,7 +52,7 @@ PERFIL = Path(os.environ.get("MIGF_PERFIL") or Path(
 # por línea de comandos se cambia con la variable de entorno MIGF_SALIDA.
 SALIDA = Path(os.environ.get("MIGF_SALIDA") or BASE / "facturas_descargadas")
 SOBRESCRIBIR = False  # si el PDF ya existe: False = se saltea, True = se vuelve a bajar y se reemplaza
-CONTEO = {"bajadas": 0, "salteadas": 0, "sobrescritas": 0}
+CONTEO = {"bajadas": 0, "salteadas": 0, "sobrescritas": 0, "otro_tributo": 0}
 EXPLORACION = BASE / "exploracion"
 DETENER = BASE / "detener.flag"  # lo crea la interfaz gráfica para pedir que se frene entre cuenta y cuenta
 
@@ -197,12 +200,91 @@ def normalizar(texto):
     return " ".join(sin_tildes.lower().split())
 
 
-def carpeta_tipo(tipo):
-    """Carpeta de salida con el nombre del tipo de cuenta, sin caracteres inválidos en Windows."""
+def ruta_tipo(tipo):
+    """Carpeta de salida con el nombre del tipo de cuenta, sin caracteres inválidos en Windows (sin crearla)."""
     nombre = re.sub(r'[<>:"/\|?*\x00-\x1f]+', "-", " ".join(tipo.split())).strip(" .")
-    carpeta = SALIDA / (nombre or "SIN TIPO")
+    return SALIDA / (nombre or "SIN TIPO")
+
+
+def carpeta_tipo(tipo):
+    carpeta = ruta_tipo(tipo)
     carpeta.mkdir(parents=True, exist_ok=True)
     return carpeta
+
+
+# ---------- Tributos domiciliarios / Adicional Mercantil
+# En el sitio las dos son cuentas "Tributos domiciliarios". Se distinguen por los conceptos de la última
+# factura: "ADICIONAL MERCANTIL" => Adicional Mercantil; "TASA GENERAL" => Tributos domiciliarios.
+MERCANTIL = "ADICIONAL MERCANTIL"  # nombre de la carpeta y del filtro
+CLASIFICACION = BASE / "resultados" / "clasificacion_tributos.json"  # {cuenta: "tributos"|"mercantil"}
+TITULO_CLASE = {"tributos": "Tributos domiciliarios", "mercantil": "Adicional mercantil"}
+
+
+def es_tributos(tipo):
+    return "tributos domiciliarios" in normalizar(tipo)
+
+
+def _cadena_pdf(crudo):
+    """Cadena literal de PDF "(...)" -> texto (escapes \\n, \\(, \\ddd...)."""
+    salida, i = bytearray(), 0
+    while i < len(crudo):
+        c = crudo[i]
+        if c == 0x5C and i + 1 < len(crudo):  # barra invertida
+            sig = crudo[i + 1:i + 2]
+            octal = re.match(rb"[0-7]{1,3}", crudo[i + 1:i + 4])
+            if octal:
+                salida.append(int(octal.group(0), 8) & 0xFF)
+                i += 1 + len(octal.group(0))
+                continue
+            salida += {b"n": b"\n", b"r": b"\r", b"t": b"\t"}.get(sig, sig)
+            i += 2
+            continue
+        salida.append(c)
+        i += 1
+    return salida.decode("cp1252", errors="replace")
+
+
+def texto_pdf(datos):
+    """Texto de un PDF sencillo, como las facturas de la Intendencia, sin librerías externas: se
+    descomprimen los contenidos de página y se juntan las cadenas que se muestran."""
+    partes = []
+    for crudo in re.findall(rb"stream\r?\n(.*?)\r?\nendstream", datos, re.S):
+        try:
+            contenido = zlib.decompress(crudo)
+        except zlib.error:
+            contenido = crudo
+        if b"BT" not in contenido or b"Tj" not in contenido and b"TJ" not in contenido:
+            continue  # imágenes u otros datos
+        partes += [_cadena_pdf(m) for m in re.findall(rb"\(((?:\\.|[^\\)])*)\)", contenido, re.S)]
+    return " ".join(partes)
+
+
+def clase_factura(datos):
+    """'mercantil', 'tributos' o None (si la factura no tiene ninguno de los dos conceptos)."""
+    texto = normalizar(texto_pdf(datos))
+    if re.search(r"\badic(ional|\.)?\s*mercantil", texto):  # también "ADIC. MERCANTIL"
+        return "mercantil"
+    if "tasa general" in texto:
+        return "tributos"
+    return None
+
+
+def leer_clasificacion():
+    try:
+        return json.loads(CLASIFICACION.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def anotar_clasificacion(cuenta, clase):
+    """Recuerda de qué es cada cuenta: así los filtros saltean sin abrirla las que no corresponden."""
+    if not clase:
+        return
+    datos = leer_clasificacion()
+    if datos.get(cuenta) != clase:
+        datos[cuenta] = clase
+        CLASIFICACION.parent.mkdir(parents=True, exist_ok=True)
+        CLASIFICACION.write_text(json.dumps(datos, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
 
 
 def filas_cuentas(page):
@@ -328,8 +410,19 @@ def enlace_factura(page):
 
 
 def guardar_factura(page, enlace, destino_base):
-    """Hace clic en el Nro. de documento y guarda el PDF. El sitio envía un formulario y muestra
-    la respuesta en el visor de una pestaña nueva, así que el PDF se toma de la respuesta del
+    """Baja el PDF (ver obtener_pdf) y lo guarda en destino_base.pdf. Devuelve la ruta o None."""
+    datos = obtener_pdf(page, enlace, destino_base.name)
+    if datos is None:
+        return None
+    destino = destino_base.with_suffix(".pdf")
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    destino.write_bytes(datos)
+    return destino
+
+
+def obtener_pdf(page, enlace, etiqueta):
+    """Hace clic en el Nro. de documento y devuelve el PDF (bytes) o None. El sitio envía un formulario y
+    muestra la respuesta en el visor de una pestaña nueva, así que el PDF se toma de la respuesta del
     servidor antes de que llegue al visor (volver a pedir la URL no devuelve el PDF)."""
     ctx = page.context
     pdfs, nuevas = [], []
@@ -365,12 +458,10 @@ def guardar_factura(page, enlace, destino_base):
                 break
             page.wait_for_timeout(500)
         if pdfs:
-            destino = destino_base.with_suffix(".pdf")
-            destino.write_bytes(pdfs[0])
-            return destino
+            return pdfs[0]
         EXPLORACION.mkdir(exist_ok=True)
         resultado = nuevas[0] if nuevas else page
-        resultado.screenshot(path=str(EXPLORACION / f"{destino_base.name}_resultado.png"), full_page=True)
+        resultado.screenshot(path=str(EXPLORACION / f"{etiqueta}_resultado.png"), full_page=True)
         print(f"   !! No llegó ningún PDF. Captura en {EXPLORACION}.")
         return None
     finally:
@@ -395,32 +486,66 @@ def cerrar_otras_pestanas(page, tambien=()):
             pass
 
 
-def descargar_cuenta(page, pagina, numero, tipo):
-    """Descarga la factura más reciente de una cuenta. Devuelve False si no se obtuvo el PDF."""
+def descargar_cuenta(page, pagina, numero, tipo, solo=None):
+    """Descarga la factura más reciente de una cuenta. Devuelve False si no se obtuvo el PDF.
+    Las de Tributos domiciliarios se separan según la factura (ver clase_factura): las de Adicional
+    Mercantil van a la carpeta MERCANTIL. solo='tributos'|'mercantil' guarda únicamente las de esa clase."""
+    separar = es_tributos(tipo)
+    conocida = leer_clasificacion().get(numero) if separar else None
+    if solo and separar and conocida and conocida != solo:
+        print(f"   Es de {TITULO_CLASE[conocida]} (según su última factura revisada): no corresponde, se saltea.")
+        CONTEO["otro_tributo"] += 1
+        return True
     cerrar_otras_pestanas(page)
     volver_a_cuentas(page)
     ir_a_pagina(page, pagina)
     abrir_cuenta(page, fila_de_cuenta(page, numero))
     abrir_historico(page)
-    cuenta = re.sub(r"\W+", "_", f"{numero}_{tipo}")[:60]
 
     enlace = enlace_factura(page)
     nro = enlace.evaluate("e => (e.innerText || e.value || '').trim()")
     nro = re.sub(r"[^\w-]+", "_", nro)
-    base = carpeta_tipo(tipo) / f"{cuenta}_{nro}"
     print(f"   Primera fila: {nro}")
-    existia = base.with_suffix(".pdf").exists()
-    if existia and not SOBRESCRIBIR:
-        print("   Ya estaba descargada: se saltea.")
-        CONTEO["salteadas"] += 1
+    # Ruta del PDF según la clase (para las que no son de Tributos domiciliarios, una sola: su tipo).
+    nombres = {"tributos": tipo, "mercantil": MERCANTIL} if separar else {None: tipo}
+    rutas = {clase: ruta_tipo(nombre) / (re.sub(r"\W+", "_", f"{numero}_{nombre}")[:60] + f"_{nro}.pdf")
+             for clase, nombre in nombres.items()}
+    ya = next((clase for clase, ruta in rutas.items() if ruta.exists()), "ninguna")
+    if ya != "ninguna" and not SOBRESCRIBIR:
+        if separar:
+            anotar_clasificacion(numero, ya)
+        if solo and separar and ya != solo:
+            print(f"   Es de {TITULO_CLASE[ya]}: no corresponde, se saltea.")
+            CONTEO["otro_tributo"] += 1
+        else:
+            print("   Ya estaba descargada: se saltea.")
+            CONTEO["salteadas"] += 1
         return True
-    destino = guardar_factura(page, enlace, base)
-    if destino:
-        CONTEO["sobrescritas" if existia else "bajadas"] += 1
-        print(f"   OK  -> {destino.relative_to(SALIDA)}" + ("  (reemplazó la que ya estaba)" if existia else ""))
-    else:
+
+    datos = obtener_pdf(page, enlace, f"{numero}_{nro}")
+    if datos is None:
         print("   --  sin PDF guardado")
-    return destino is not None
+        return False
+    clase = None
+    if separar:
+        clase = clase_factura(datos)
+        if clase is None:
+            print('   !! La factura no tiene "TASA GENERAL" ni "ADICIONAL MERCANTIL": se toma como Tributos domiciliarios.')
+            clase = "tributos"
+        else:
+            anotar_clasificacion(numero, clase)
+        print(f"   Es de {TITULO_CLASE[clase]}.")
+        if solo and clase != solo:
+            print("   No corresponde a lo pedido: no se guarda.")
+            CONTEO["otro_tributo"] += 1
+            return True
+    destino = rutas[clase]
+    existia = destino.exists()
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    destino.write_bytes(datos)
+    CONTEO["sobrescritas" if existia else "bajadas"] += 1
+    print(f"   OK  -> {destino.relative_to(SALIDA)}" + ("  (reemplazó la que ya estaba)" if existia else ""))
+    return True
 
 
 def descargar(page, servicio=None, numeros=None):
@@ -429,7 +554,15 @@ def descargar(page, servicio=None, numeros=None):
     descarga la factura de la PRIMERA fila del histórico (la más reciente). Se descarga sobre la
     marcha, sin listar antes todas las páginas, para que el avance se vea desde el primer momento."""
     SALIDA.mkdir(parents=True, exist_ok=True)
-    CONTEO.update(bajadas=0, salteadas=0, sobrescritas=0)
+    CONTEO.update(bajadas=0, salteadas=0, sobrescritas=0, otro_tributo=0)
+    # "ADICIONAL MERCANTIL" no es un tipo del sitio: se recorren las de Tributos domiciliarios y se guardan
+    # solo las de Adicional Mercantil. Con "TRIBUTOS DOMICILIARIOS", al revés.
+    solo, filtro = None, normalizar(servicio or "")
+    if servicio and not numeros:
+        if "mercantil" in filtro:
+            solo, filtro = "mercantil", "tributos domiciliarios"
+        else:
+            solo = "tributos"  # solo se aplica a las cuentas de Tributos domiciliarios
     print(f">> Carpeta de destino: {SALIDA}")
     print(">> Si un recibo ya existe: " + ("se vuelve a bajar y se reemplaza." if SOBRESCRIBIR else "se saltea."))
     filas_cuentas(page).first.wait_for(timeout=60000)
@@ -447,7 +580,7 @@ def descargar(page, servicio=None, numeros=None):
         if numeros:
             elegidas = [c for c in cuentas if c[0] in pendientes]
         else:
-            elegidas = [c for c in cuentas if not servicio or normalizar(servicio) in normalizar(c[1])]
+            elegidas = [c for c in cuentas if not servicio or filtro in normalizar(c[1])]
         print()
         print(f">> Página {pagina}: {len(cuentas)} cuentas"
               + (f", {len(elegidas)} de las pedidas" if numeros else "")
@@ -461,7 +594,7 @@ def descargar(page, servicio=None, numeros=None):
             print()
             print(f"== Cuenta {numero} · {tipo} (página {pagina})")
             try:
-                ok = descargar_cuenta(page, pagina, numero, tipo)
+                ok = descargar_cuenta(page, pagina, numero, tipo, solo)
             except Exception as e:  # una cuenta con problemas no debe frenar las demás
                 if navegador_cerrado(e):
                     raise
@@ -507,6 +640,9 @@ def descargar(page, servicio=None, numeros=None):
         print(f">> Terminado: {vistas} cuentas revisadas, {hechas} procesadas.")
     print(f">> Bajadas: {CONTEO['bajadas']}   Ya existían y se saltearon: {CONTEO['salteadas']}   "
           f"Reemplazadas: {CONTEO['sobrescritas']}")
+    if CONTEO["otro_tributo"]:
+        otro = "Tributos domiciliarios" if solo == "mercantil" else "Adicional mercantil"
+        print(f">> Salteadas por ser de {otro}: {CONTEO['otro_tributo']}")
     if fallidas:
         print()
         print(f">> Sin descargar ({len(fallidas)}): " + ", ".join(fallidas))
@@ -546,6 +682,10 @@ Opciones:
                          última factura de cada una.
   descargar "TIPO"       Igual, pero solo las cuentas de ese "Tipo de cuenta". Acepta parte del
                          nombre, sin distinguir mayúsculas ni tildes. Con espacios, entre comillas.
+                         "ADICIONAL MERCANTIL": las cuentas de Tributos domiciliarios cuya última
+                         factura tiene el concepto "ADICIONAL MERCANTIL" (con "TASA GENERAL" son de
+                         Tributos domiciliarios). Cada una va a su carpeta; lo averiguado se recuerda
+                         en resultados/clasificacion_tributos.json.
   descargar cuenta N [N...]
                          Solo esas cuentas corrientes (una o varias, separadas por espacio). Recorre
                          las páginas hasta encontrarlas y avisa de las que no estén en Mis cuentas.
@@ -561,6 +701,7 @@ MIGF_SALIDA, o "Elegir carpeta…" en la ventana).
 Ejemplos:
   python descargar_facturas_migf.py abrir
   python descargar_facturas_migf.py descargar "TRIBUTOS DOMICILIARIOS"
+  python descargar_facturas_migf.py descargar "ADICIONAL MERCANTIL"
   python descargar_facturas_migf.py descargar contribucion sobrescribir
   python descargar_facturas_migf.py descargar cuenta 242564 5185880
 """

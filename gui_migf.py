@@ -20,8 +20,8 @@ from descargar_facturas_migf import BASE, DETENER
 
 TITULO = "Asistente de Tributos Intendencia Montevideo"
 CONFIG = BASE / "configuracion.json"
-TIPOS = ["(todos)", "TRIBUTOS DOMICILIARIOS", "CONTRIBUCION INMOBILIARIA"]
-CLAVE_CONFIG = {"contribucion": "planilla", "tributos": "planilla_tributos"}
+TIPOS = ["(todos)", "TRIBUTOS DOMICILIARIOS", "ADICIONAL MERCANTIL", "CONTRIBUCION INMOBILIARIA"]
+CLAVE_CONFIG = {"contribucion": "planilla", "tributos": "planilla_tributos", "mercantil": "planilla_mercantil"}
 
 
 def leer_config():
@@ -81,6 +81,7 @@ class Ventana(tk.Tk):
         self.pestana_facturas(libro)
         self.pestana_agregar(libro)
         self.pestana_quitar(libro)
+        self.pestana_pagos(libro)
 
         barra = ttk.Frame(self)
         barra.pack(fill="x", padx=12)
@@ -161,7 +162,7 @@ class Ventana(tk.Tk):
         tipos = ttk.Frame(f)
         tipos.grid(row=1, column=1, columnspan=4, sticky="w", padx=6)
         for clave, datos in agregar_cuentas_migf.TIPOS.items():
-            r = ttk.Radiobutton(tipos, text=datos["nombre"], value=clave, variable=self.tipo_alta,
+            r = ttk.Radiobutton(tipos, text=datos["titulo"], value=clave, variable=self.tipo_alta,
                                 command=self.mostrar_planilla)
             r.pack(side="left", padx=(0, 16))
             self.botones.append(r)
@@ -213,7 +214,76 @@ class Ventana(tk.Tk):
         self.boton(f, "Abrir registro de bajas", lambda: abrir_ruta(eliminar_cuentas_migf.REGISTRO)
                    ).grid(row=1, column=3)
 
+    def pestana_pagos(self, libro):
+        f = ttk.Frame(libro, padding=12)
+        libro.add(f, text="Verificador de pagos")
+        ttk.Label(f, wraplength=820, text="Revisa en el sitio el estado de la última factura de cada cuenta de la "
+                  "planilla (Pago en fecha, Pago con atraso, A vencer…) y lo anota en una columna \"Pago\" al final "
+                  "de la tabla. La planilla elegida no se modifica: se guarda una copia con la columna en la misma "
+                  "carpeta. No se modifica nada en el sitio.").grid(row=0, column=0, columnspan=4, sticky="w",
+                                                                      pady=(0, 8))
+        ttk.Label(f, text="Tributo:").grid(row=1, column=0, sticky="w")
+        self.tipo_pagos = tk.StringVar(value=leer_config().get("pagos_tipo", "contribucion"))
+        tipos = ttk.Frame(f)
+        tipos.grid(row=1, column=1, columnspan=3, sticky="w", padx=6)
+        for clave, datos in agregar_cuentas_migf.TIPOS.items():
+            r = ttk.Radiobutton(tipos, text=datos["titulo"], value=clave, variable=self.tipo_pagos,
+                                command=self.mostrar_planilla_pagos)
+            r.pack(side="left", padx=(0, 16))
+            self.botones.append(r)
+        ttk.Label(f, text="Planilla:").grid(row=2, column=0, sticky="w", pady=(6, 0))
+        self.etiqueta_pagos = ttk.Label(f, foreground="#0b5ed7", wraplength=560)
+        self.etiqueta_pagos.grid(row=2, column=1, columnspan=2, sticky="w", padx=6, pady=(6, 0))
+        self.boton(f, "Elegir planilla…", self.elegir_planilla_pagos).grid(row=2, column=3, sticky="e", pady=(6, 0))
+        self.mostrar_planilla_pagos()
+        self.boton(f, "Verificar pagos", self.verificar_pagos).grid(row=3, column=0, columnspan=2, sticky="w",
+                                                                    pady=(10, 0))
+        self.boton(f, "Abrir última planilla con pagos", lambda: abrir_ruta(
+            leer_config().get("pagos_resultado") or "")).grid(row=3, column=2, columnspan=2, sticky="e",
+                                                              pady=(10, 0))
+
     # ---------- acciones
+    def planilla_pagos(self):
+        """Planilla elegida en esta pestaña para el tributo; si no se eligió, la de "Agregar cuentas"."""
+        clave = self.tipo_pagos.get()
+        return Path(leer_config().get(f"pagos_planilla_{clave}") or agregar_cuentas_migf.TIPOS[clave]["planilla"])
+
+    def mostrar_planilla_pagos(self):
+        guardar_config(pagos_tipo=self.tipo_pagos.get())
+        self.etiqueta_pagos.config(text=str(self.planilla_pagos()))
+
+    def elegir_planilla_pagos(self):
+        actual = self.planilla_pagos()
+        ruta = filedialog.askopenfilename(
+            title=f"Planilla de {agregar_cuentas_migf.TIPOS[self.tipo_pagos.get()]['titulo']} a verificar",
+            initialdir=str(actual.parent if actual.parent.exists() else BASE),
+            filetypes=[("Planilla de Excel", "*.xlsx *.xlsm"), ("Todos", "*.*")])
+        if ruta:
+            guardar_config(**{f"pagos_planilla_{self.tipo_pagos.get()}": ruta})
+            self.mostrar_planilla_pagos()
+
+    def verificar_pagos(self):
+        ruta = self.planilla_pagos()
+        if not ruta.exists():
+            messagebox.showwarning(TITULO, f"No se encuentra la planilla:\n{ruta}\n\nElegila con \"Elegir planilla…\".")
+            return
+        nombre = agregar_cuentas_migf.TIPOS[self.tipo_pagos.get()]["titulo"]
+        if not messagebox.askokcancel(TITULO, f"Se revisa en el sitio la última factura de cada cuenta de "
+                                      f"{nombre} de la planilla:\n{ruta.name}\n\nEntra cuenta por cuenta (puede "
+                                      "tardar bastante). No se modifica nada en el sitio ni en la planilla original. "
+                                      "¿Continuar?"):
+            return
+
+        def al_terminar(codigo, marcas):
+            hechas = [m for m in marcas if m.get("_marca") == "PAGOS"]
+            if hechas:
+                guardar_config(pagos_resultado=hechas[-1]["ruta"])
+                if messagebox.askyesno(TITULO, f"Se guardó la planilla con la columna \"Pago\":\n"
+                                       f"{hechas[-1]['ruta']}\n\n¿Abrirla?"):
+                    abrir_ruta(hechas[-1]["ruta"])
+
+        self.correr(["pagos", self.tipo_pagos.get(), str(ruta)], al_terminar=al_terminar)
+
     def datos_alta(self):
         return agregar_cuentas_migf.TIPOS[self.tipo_alta.get()]
 
@@ -236,7 +306,7 @@ class Ventana(tk.Tk):
 
     def elegir_planilla(self):
         datos = self.datos_alta()
-        ruta = filedialog.askopenfilename(title=f"Elegir planilla de {datos['nombre']}",
+        ruta = filedialog.askopenfilename(title=f"Elegir planilla de {datos['titulo']}",
                                           initialdir=datos["planilla"].parent,
                                           filetypes=[("Planilla de Excel", "*.xlsx *.xlsm"), ("Todos", "*.*")])
         if ruta:
@@ -245,7 +315,7 @@ class Ventana(tk.Tk):
     # ---------- Google Drive (con el navegador del asistente: drive_migf.py)
     def elegir_de_drive(self):
         clave = self.tipo_alta.get()
-        nombre = agregar_cuentas_migf.TIPOS[clave]["nombre"]
+        nombre = agregar_cuentas_migf.TIPOS[clave]["titulo"]
         if not messagebox.askokcancel(
                 TITULO, f"Se abre Google Drive en el navegador para elegir la planilla de {nombre}.\n\n"
                         "1. Si lo pide, iniciá sesión con tu cuenta de Google (solo la primera vez).\n"
@@ -300,7 +370,7 @@ class Ventana(tk.Tk):
 
     def verificar(self):
         if messagebox.askokcancel(TITULO, f"Se recorre Mis cuentas para controlar que estén las cuentas de "
-                                  f"{self.datos_alta()['nombre']} de la planilla. No se modifica nada en el sitio "
+                                  f"{self.datos_alta()['titulo']} de la planilla. No se modifica nada en el sitio "
                                   "(puede tardar varios minutos). ¿Continuar?"):
             self.correr(["agregar", self.tipo_alta.get(), "verificar"])
 
@@ -324,14 +394,14 @@ class Ventana(tk.Tk):
         except (ValueError, AssertionError):
             messagebox.showwarning(TITULO, "Indicá una cantidad válida (1 o más).")
             return
-        nombre = self.datos_alta()["nombre"]
+        nombre = self.datos_alta()["titulo"]
         if messagebox.askokcancel(TITULO, f"Se agregarán hasta {n} cuentas pendientes de {nombre} a Mis cuentas. "
                                   "¿Continuar?"):
             self.correr(["agregar", self.tipo_alta.get(), "cargar", str(n)])
 
     def cargar_todas(self):
         datos = self.datos_alta()
-        if messagebox.askokcancel(TITULO, f"Se agregarán TODAS las cuentas pendientes de {datos['nombre']} "
+        if messagebox.askokcancel(TITULO, f"Se agregarán TODAS las cuentas pendientes de {datos['titulo']} "
                                   f"(planilla {datos['planilla'].name}) a Mis cuentas. Conviene haber probado "
                                   "antes con pocas. ¿Continuar?"):
             self.correr(["agregar", self.tipo_alta.get(), "cargar", "todas"])
@@ -387,11 +457,9 @@ class Ventana(tk.Tk):
             return
         self.al_terminar, self.marcas = al_terminar, []
         DETENER.unlink(missing_ok=True)
-        tipos = agregar_cuentas_migf.TIPOS
         entorno = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1",
-                   "MIGF_PLANILLA": str(tipos["contribucion"]["planilla"]),
-                   "MIGF_PLANILLA_TRIBUTOS": str(tipos["tributos"]["planilla"]),
-                   "MIGF_SALIDA": str(self.salida_facturas)}
+                   "MIGF_SALIDA": str(self.salida_facturas),
+                   **{d["variable"]: str(d["planilla"]) for d in agregar_cuentas_migf.TIPOS.values()}}
         self.escribir(f"\n=== {' '.join(args)} ===\n", "titulo")
         if nota:
             self.escribir(nota + "\n", "info")
@@ -422,9 +490,10 @@ class Ventana(tk.Tk):
                 linea = self.salida.get_nowait()
                 if linea is None:
                     self.terminar()
-                elif linea.startswith("@@DRIVE "):
+                elif linea.startswith(("@@DRIVE ", "@@PAGOS ")):  # resultados para la ventana, no se muestran
+                    marca, _, datos = linea[2:].partition(" ")
                     try:
-                        self.marcas.append(json.loads(linea[len("@@DRIVE "):]))
+                        self.marcas.append({**json.loads(datos), "_marca": marca})
                     except ValueError:
                         pass
                 else:

@@ -5,9 +5,10 @@ Asistente de Tributos Intendencia Montevideo.
 Sin argumentos abre la ventana gráfica. Con argumentos corre un programa por línea de comandos:
 
     migf facturas <opciones>   igual que descargar_facturas_migf.py (abrir, explorar, descargar ["TIPO"])
-    migf agregar  <opciones>   igual que agregar_cuentas_migf.py   ([tributos] revisar, explorar, cargar N|todas)
+    migf agregar  <opciones>   igual que agregar_cuentas_migf.py   ([tributos|mercantil] revisar, explorar, cargar N|todas)
     migf quitar   <opciones>   igual que eliminar_cuentas_migf.py  (revisar, eliminar <cuenta>... | todas)
     migf drive    <opciones>   igual que drive_migf.py             (elegir [carpeta], bajar ID "NOMBRE")
+    migf pagos    <tipo> "PLANILLA"  igual que verificar_pagos_migf.py (contribucion|tributos|mercantil)
     migf ayuda                 este mensaje
 
 Para ver las opciones de cada uno:  migf facturas ayuda | migf agregar ayuda | migf quitar ayuda
@@ -20,6 +21,7 @@ PROGRAMAS = {
     "agregar": "agregar_cuentas_migf",
     "quitar": "eliminar_cuentas_migf",
     "drive": "drive_migf",
+    "pagos": "verificar_pagos_migf",
 }
 
 

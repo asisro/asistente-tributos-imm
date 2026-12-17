@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
 Agrega a "Mi gestión de facturas" las cuentas de una planilla: de Contribución Inmobiliaria
-(por defecto) o de Tributos Domiciliarios (anteponiendo "tributos").
+(por defecto), de Tributos Domiciliarios (anteponiendo "tributos") o de Adicional Mercantil
+(anteponiendo "mercantil"; en el sitio se agrega como Tributos domiciliarios).
 
 Instalación (una sola vez, además de lo que pide descargar_facturas_migf.py):
     pip install openpyxl
@@ -29,15 +30,19 @@ import openpyxl
 
 from descargar_facturas_migf import (
     BASE, START_URL, completar_credenciales, detener_pedido, ejecutar, esperar_login_completo,
-    ir_a, lanzar_navegador, listar_cuentas, normalizar, sync_playwright, volcar_pantalla,
+    ir_a, lanzar_navegador, leer_clasificacion, listar_cuentas, normalizar, sync_playwright, volcar_pantalla,
 )
 
 RESULTADOS = BASE / "resultados"
 # Cada tipo de cuenta tiene su planilla, su opción en el desplegable "Tipo de cuenta" del sitio y sus
 # propios archivos de resultados (lo agregado de un tipo no se mezcla con el otro).
+# "nombre" = opción del desplegable del sitio (y "Tipo de cuenta" en Mis cuentas); "titulo" = cómo se muestra;
+# "variable" = variable de entorno con la que la ventana pasa la planilla elegida.
 TIPOS = {
     "contribucion": {
         "nombre": "Contribución inmobiliaria",
+        "titulo": "Contribución inmobiliaria",
+        "variable": "MIGF_PLANILLA",
         "planilla": Path(os.environ.get("MIGF_PLANILLA") or BASE / "Planillas" / "Copia de Contribución.xlsx"),
         "vista_previa": RESULTADOS / "vista_previa.csv",
         "registro": RESULTADOS / "cuentas_agregadas.csv",
@@ -46,6 +51,8 @@ TIPOS = {
     },
     "tributos": {
         "nombre": "Tributos domiciliarios",
+        "titulo": "Tributos domiciliarios",
+        "variable": "MIGF_PLANILLA_TRIBUTOS",
         "planilla": Path(os.environ.get("MIGF_PLANILLA_TRIBUTOS")
                          or BASE / "Planillas" / "Tributos domiciliarios.xlsx"),
         "vista_previa": RESULTADOS / "vista_previa_tributos.csv",
@@ -53,15 +60,28 @@ TIPOS = {
         "verificacion": RESULTADOS / "verificacion_tributos.csv",
         "unidad_obligatoria": False,  # la cuenta corriente ya identifica la unidad: si no se lee, se avisa y se carga
     },
+    # Adicional Mercantil: en el sitio se agrega como "Tributos domiciliarios" (no hay otra opción), pero tiene
+    # su propia planilla y sus propios registros para no mezclarse con los Tributos domiciliarios.
+    "mercantil": {
+        "nombre": "Tributos domiciliarios",
+        "titulo": "Adicional mercantil",
+        "variable": "MIGF_PLANILLA_MERCANTIL",
+        "planilla": Path(os.environ.get("MIGF_PLANILLA_MERCANTIL")
+                         or BASE / "Planillas" / "Adicional Mercantil.xlsx"),
+        "vista_previa": RESULTADOS / "vista_previa_mercantil.csv",
+        "registro": RESULTADOS / "cuentas_agregadas_mercantil.csv",
+        "verificacion": RESULTADOS / "verificacion_mercantil.csv",
+        "unidad_obligatoria": False,
+    },
 }
 
 
 def usar_tipo(clave):
     """Fija el tipo de cuenta con el que trabajan las demás funciones."""
-    global TIPO_CLAVE, TIPO, PLANILLA, VISTA_PREVIA, REGISTRO, VERIFICACION
+    global TIPO_CLAVE, TIPO, TITULO, PLANILLA, VISTA_PREVIA, REGISTRO, VERIFICACION
     TIPO_CLAVE = clave
     datos = TIPOS[clave]
-    TIPO, PLANILLA = datos["nombre"], datos["planilla"]
+    TIPO, TITULO, PLANILLA = datos["nombre"], datos["titulo"], datos["planilla"]
     VISTA_PREVIA, REGISTRO, VERIFICACION = datos["vista_previa"], datos["registro"], datos["verificacion"]
 
 
@@ -167,7 +187,7 @@ def revisar():
     hoja, filas = leer_planilla()
     cargar = [f for f in filas if f["estado"] == "cargar"]
     escribir_csv(VISTA_PREVIA, filas)
-    print(f">> {TIPO} · planilla {PLANILLA.name}, hoja '{hoja}': {len(filas)} filas con datos.")
+    print(f">> {TITULO} · planilla {PLANILLA.name}, hoja '{hoja}': {len(filas)} filas con datos.")
     print(f"   Para cargar: {len(cargar)}   Omitidas: {len(filas) - len(cargar)}")
     print(f"   Para cargar sin unidad: {sum(not f['unidad'] for f in cargar)}")
     print(f"   Para cargar con 'no administramos/no pagar': {sum('OJO' in f['nota'] for f in cargar)}")
@@ -290,13 +310,36 @@ def sin_ceros(cuenta):
     return cuenta.strip().lstrip("0") or "0"
 
 
+def de_otro_tributo():
+    """Cuentas (sin ceros) que en el sitio son del mismo tipo pero de otro tributo: Tributos domiciliarios y
+    Adicional mercantil comparten el tipo "Tributos domiciliarios". Son las de la planilla del otro tributo y
+    las que el descargador o el verificador de pagos ya clasificaron como del otro por su última factura."""
+    nombres = ("TIPO_CLAVE", "TIPO", "TITULO", "PLANILLA", "VISTA_PREVIA", "REGISTRO", "VERIFICACION")
+    estado = {n: globals()[n] for n in nombres}  # se restaura tal cual (rutas cambiadas incluidas)
+    clave_actual = TIPO_CLAVE
+    otras = set()
+    for clave, datos in TIPOS.items():
+        if clave == clave_actual or datos["nombre"] != TIPO:
+            continue
+        try:
+            usar_tipo(clave)
+            otras |= {sin_ceros(f["cuenta"]) for f in leer_planilla()[1] if f["cuenta"]}
+        except (SystemExit, Exception) as e:  # sin esa planilla: solo se usa la clasificación
+            print(f"   (no se pudo leer la planilla de {datos['titulo']}: {e})")
+        finally:
+            globals().update(estado)
+    if clave_actual in ("tributos", "mercantil"):
+        otras |= {sin_ceros(c) for c, clase in leer_clasificacion().items() if clase != clave_actual}
+    return otras
+
+
 def verificar(page):
     """Recorre TODAS las páginas de Mis cuentas y controla que cada cuenta a cargar de la planilla
     (grilla de arriba) figure ahí con el tipo correcto. Solo lee: no agrega ni quita nada.
     Las que el registro daba por agregadas y no aparecen se anotan "no figura", así "Cargar" las
     vuelve a intentar."""
     filas = [f for f in leer_planilla()[1] if f["estado"] == "cargar"]
-    print(f">> {len(filas)} cuentas de la planilla a controlar ({TIPO}). Se recorre Mis cuentas página por página…")
+    print(f">> {len(filas)} cuentas de la planilla a controlar ({TITULO}). Se recorre Mis cuentas página por página…")
 
     def avisar(pagina, cantidad):
         if pagina % 5 == 0:
@@ -327,7 +370,11 @@ def verificar(page):
         detalle.append({"fila": f["fila"], "direccion": f["direccion"], "padron": f["padron"], "cuenta": f["cuenta"],
                         "registro": registro or "(nunca se intentó)", "resultado": resultado})
     en_planilla = {sin_ceros(f["cuenta"]) for f in filas}
-    sobrantes = sorted(c for c in del_tipo if c not in en_planilla)
+    de_otro = de_otro_tributo()
+    sobrantes = sorted(c for c in del_tipo if c not in en_planilla and c not in de_otro)
+    if del_tipo & de_otro - en_planilla:
+        print(f">> No se cuentan {len(del_tipo & de_otro - en_planilla)} cuentas de Mis cuentas que son de otro tributo "
+              "con el mismo tipo en el sitio (Tributos domiciliarios / Adicional mercantil).")
     for c in sobrantes:
         detalle.append({"fila": "", "direccion": "", "padron": "", "cuenta": c, "registro": "",
                         "resultado": "en Mis cuentas pero no en la grilla de arriba de la planilla"})
@@ -363,6 +410,8 @@ AYUDA = """agregar_cuentas_migf.py: carga en "Mi gestión de facturas" las cuent
 Tipo de cuenta (opcional, va primero):
   contribucion    Contribución inmobiliaria (si no se indica). Planilla: Planillas/Copia de Contribución.xlsx
   tributos        Tributos domiciliarios. Planilla: Planillas/Tributos domiciliarios.xlsx
+  mercantil       Adicional mercantil (en el sitio se agrega como "Tributos domiciliarios").
+                  Planilla: Planillas/Adicional Mercantil.xlsx
 
 Opciones:
   revisar         Sin abrir el navegador: muestra qué se cargaría y qué se omite (vista previa).
@@ -371,12 +420,13 @@ Opciones:
   cargar todas    Carga todas las cuentas pendientes.
   verificar       Recorre Mis cuentas y controla que las cuentas de la planilla estén ahí con ese
                   tipo. Solo lee. Las que el registro daba por agregadas y no están quedan
-                  pendientes para volver a cargarlas. Detalle en resultados/verificacion[_tributos].csv.
+                  pendientes para volver a cargarlas. Detalle en resultados/verificacion[_tributos|_mercantil].csv.
   ayuda           Muestra este mensaje.
 
 Si una fila falla, se anota la causa y se sigue con la siguiente. Lo ya agregado no se repite.
-Resultados en resultados/cuentas_agregadas.csv (Contribución) y
-resultados/cuentas_agregadas_tributos.csv (Tributos domiciliarios).
+Resultados en resultados/cuentas_agregadas.csv (Contribución),
+resultados/cuentas_agregadas_tributos.csv (Tributos domiciliarios) y
+resultados/cuentas_agregadas_mercantil.csv (Adicional mercantil).
 
 Ejemplos:
   python agregar_cuentas_migf.py revisar
@@ -384,6 +434,7 @@ Ejemplos:
   python agregar_cuentas_migf.py tributos revisar
   python agregar_cuentas_migf.py tributos cargar todas
   python agregar_cuentas_migf.py tributos verificar
+  python agregar_cuentas_migf.py mercantil cargar todas
 """
 
 
@@ -394,7 +445,7 @@ def main():
         return
     if args[:1] and args[0] in TIPOS:
         usar_tipo(args.pop(0))
-    print(f">> Tipo de cuenta: {TIPO}")
+    print(f">> Tipo de cuenta: {TITULO}" + (f" (en el sitio: {TIPO})" if TITULO != TIPO else ""))
     limite = None
     if len(args) == 2 and args[0] == "cargar" and (args[1] == "todas" or args[1].isdigit()):
         limite = None if args[1] == "todas" else int(args[1])

@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 salida = Path(sys.argv[2]) / "salida_desc"; shutil.rmtree(salida, ignore_errors=True)
 m.SALIDA = salida
+m.CLASIFICACION = salida / "clasificacion_tributos.json"  # no tocar la del proyecto
 capturas = []
 m.volcar_pantalla = lambda page, etiqueta: capturas.append(etiqueta)
 html = """<form method="post" action="/pdf"><div id="v1"><span>Mis cuentas</span>
@@ -52,7 +53,7 @@ with sync_playwright() as pw:
     def correr():
         g.goto(m.START_URL)
         (m.descargar(g, numeros=sys.argv[4:]) if sys.argv[3:4] == ['cuenta'] else m.descargar(g, *(sys.argv[3:])))
-        return dict(m.CONTEO)
+        return {k: v for k, v in m.CONTEO.items() if k != "otro_tributo"}  # ese se prueba en sitio_simulado_mercantil
     primera = correr()
     if os.environ.get("PRUEBA_REPETIR"):  # otra vez sobre la misma carpeta: saltear y después sobrescribir
         salteo = correr()

@@ -6,7 +6,7 @@ Tres programas para "Mi gestión de facturas" de la Intendencia de Montevideo
 | Programa | Para qué sirve | ¿Modifica algo en la Intendencia? |
 |---|---|---|
 | `descargar_facturas_migf.py` | Descarga en PDF la factura más reciente de cada cuenta | No |
-| `agregar_cuentas_migf.py` | Agrega cuentas de Contribución Inmobiliaria o de Tributos Domiciliarios desde su planilla | **Sí** |
+| `agregar_cuentas_migf.py` | Agrega cuentas de Contribución Inmobiliaria, Tributos Domiciliarios o Adicional Mercantil desde su planilla | **Sí** |
 | `eliminar_cuentas_migf.py` | Quita las cuentas de la grilla "NO PAGAR o PAGAN LOS PROP." | **Sí** |
 
 ## Versión con ventana: "Asistente de Tributos Intendencia Montevideo"
@@ -15,17 +15,19 @@ Es la forma más simple de usar los tres programas: no requiere instalar Python 
 
 1. Copiar la carpeta completa `Asistente de Tributos Intendencia Montevideo` a la computadora
    (sirve cualquier Windows 10/11; usa el Microsoft Edge que ya trae).
-2. Poner las planillas (`Copia de Contribución.xlsx`, `Tributos domiciliarios.xlsx`) en la subcarpeta
+2. Poner las planillas (`Copia de Contribución.xlsx`, `Tributos domiciliarios.xlsx`, `Adicional Mercantil.xlsx`) en la subcarpeta
    `Planillas`, o elegirlas desde la pestaña "Agregar cuentas" con "Elegir de la PC…" o
    "Elegir de Google Drive…" (queda recordada la de cada tipo; ver "Planillas desde Google Drive").
-3. Abrir `Asistente de Tributos Intendencia Montevideo.exe`. Tiene tres pestañas:
+3. Abrir `Asistente de Tributos Intendencia Montevideo.exe`. Tiene cuatro pestañas:
    - **Descargar facturas**: elegir el tipo de cuenta (o dejar "(todos)") y "Descargar"; o escribir
      una o varias cuentas corrientes y "Descargar esa cuenta"; o abrir "Mis cuentas" para navegar a mano.
-   - **Agregar cuentas**: elegir el tipo (Contribución inmobiliaria o Tributos domiciliarios), "Revisar",
+   - **Agregar cuentas**: elegir el tipo (Contribución inmobiliaria, Tributos domiciliarios o Adicional mercantil), "Revisar",
      luego cargar una cantidad chica de prueba y después todas.
    - **Quitar una cuenta**: escribir la cuenta corriente y "Quitar cuenta". Solo quita cuentas de la
      grilla "NO PAGAR o PAGAN LOS PROP." y pide confirmación. Para quitar varias a la vez se usa
      la línea de comandos (`migf quitar eliminar todas`, ver abajo).
+   - **Verificador de pagos**: elegir el tributo y la planilla, y "Verificar pagos". Anota el estado de la
+     última factura de cada cuenta en una columna "Pago" (ver "4. Verificar pagos").
 4. El inicio de sesión (ID Uruguay y código del correo) se hace en la ventana del navegador que se abre.
    Lo que va pasando se ve en el panel de registro. **Detener** frena entre una cuenta y la siguiente.
 
@@ -139,12 +141,25 @@ Recorre todas las páginas de "Mis cuentas" y baja la factura más reciente de c
 ```powershell
 .\.venv\Scripts\python.exe descargar_facturas_migf.py descargar "TRIBUTOS DOMICILIARIOS"
 .\.venv\Scripts\python.exe descargar_facturas_migf.py descargar "CONTRIBUCION INMOBILIARIA"
+.\.venv\Scripts\python.exe descargar_facturas_migf.py descargar "ADICIONAL MERCANTIL"
 ```
 
 - El nombre se compara con la columna "Tipo de cuenta".
 - No importan las mayúsculas ni las tildes, y alcanza con una parte (`"contribucion"`).
 - Si tiene espacios, va entre comillas.
 - Si no coincide ninguna, muestra los tipos disponibles.
+
+**Tributos domiciliarios y Adicional Mercantil.** En el sitio las dos son cuentas "TRIBUTOS
+DOMICILIARIOS". Se distinguen por los conceptos de la última factura: si tiene **"ADICIONAL
+MERCANTIL"** es de Adicional Mercantil; si tiene **"TASA GENERAL"**, de Tributos domiciliarios.
+
+- Al bajar una factura de esas cuentas, el programa la lee y la guarda en la carpeta que corresponde
+  (`ADICIONAL MERCANTIL` o `TRIBUTOS DOMICILIARIOS`).
+- `descargar "ADICIONAL MERCANTIL"` guarda solo las de Adicional Mercantil y `descargar "TRIBUTOS
+  DOMICILIARIOS"` solo las de Tributos. La primera vez tiene que abrir todas las cuentas de Tributos
+  domiciliarios para saber de cuál es cada una. Después lo recuerda
+  (`resultados\clasificacion_tributos.json`) y saltea las del otro tributo sin abrirlas.
+- Si una factura no tiene ninguno de los dos conceptos, avisa y la toma como Tributos domiciliarios.
 
 ### Una o varias cuentas por número de cuenta corriente
 
@@ -171,6 +186,7 @@ qué pasó si el sitio cambia y la descarga deja de funcionar.
 ```
 facturas_descargadas\
     TRIBUTOS DOMICILIARIOS\
+    ADICIONAL MERCANTIL\
     CONTRIBUCION INMOBILIARIA\
 ```
 
@@ -195,14 +211,20 @@ Al terminar muestra cuántos se bajaron, cuántos se saltearon y cuántos se ree
 Si una cuenta falla, sigue con las demás y al final lista las que quedaron sin descargar. Con
 3 fallos seguidos se detiene.
 
-## 2. Agregar cuentas (Contribución Inmobiliaria o Tributos Domiciliarios)
+## 2. Agregar cuentas (Contribución Inmobiliaria, Tributos Domiciliarios o Adicional Mercantil)
 
-Sirve para dos tipos de cuenta, cada uno con su planilla:
+Sirve para tres tipos de cuenta, cada uno con su planilla:
 
 | Tipo | Planilla | Se indica con |
 |---|---|---|
 | Contribución inmobiliaria | `Planillas\Copia de Contribución.xlsx` | nada (es el tipo por defecto) |
 | Tributos domiciliarios | `Planillas\Tributos domiciliarios.xlsx` | `tributos` antes de la opción |
+| Adicional mercantil | `Planillas\Adicional Mercantil.xlsx` | `mercantil` antes de la opción |
+
+**Adicional mercantil**: el sitio no tiene ese tipo, así que estas cuentas se agregan como
+"Tributos domiciliarios". Igual se manejan aparte: tienen su propia planilla y sus propios
+registros (`_mercantil` en el nombre de los archivos). Por ahora, al verificar Tributos aparecen como
+"en Mis cuentas pero no en la planilla" (y al verificar Mercantil, las de Tributos): es esperable.
 
 En la ventana se elige el tipo con las opciones de la pestaña "Agregar cuentas". Cada tipo recuerda
 su propia planilla ("Elegir planilla…" cambia la del tipo elegido).
@@ -247,7 +269,7 @@ del asistente (Edge). No hace falta configurar nada:
 
 Los pasos que siguen se muestran para Contribución; para Tributos es igual agregando `tributos`.
 Los archivos de Tributos llevan `_tributos` en el nombre (`vista_previa_tributos.csv`,
-`cuentas_agregadas_tributos.csv`).
+`cuentas_agregadas_tributos.csv`); los de Adicional mercantil, `_mercantil`.
 
 Seguir este orden:
 
@@ -333,7 +355,9 @@ esté en el sitio. **No modifica nada en la Intendencia.** Tarda unos minutos (r
 
 - Genera `resultados\verificacion.csv` (o `verificacion_tributos.csv`; botón "Abrir verificación")
   con el resultado de cada fila: `está`, `falta`, o `está pero como <otro tipo>`. También lista las
-  cuentas que están en el sitio con ese tipo pero no en la grilla de arriba de la planilla.
+  cuentas que están en el sitio con ese tipo pero no en la grilla de arriba de la planilla. En
+  Tributos domiciliarios y Adicional mercantil no cuenta ahí las del otro tributo: las de la planilla
+  del otro y las que el descargador o el verificador de pagos ya identificaron por su factura.
 - Las que **faltan** y figuraban `agregada` en el registro se anotan como `no figura`, así que
   "Cargar" las vuelve a intentar.
 - Si se aprieta "Detener" a mitad de camino, no se escribe nada.
@@ -372,6 +396,38 @@ recorrer la lista para comprobar que las quitadas ya no estén.
 
 Si más adelante una cuenta quitada vuelve a la grilla de arriba, borrar sus líneas de
 `resultados\cuentas_agregadas.csv` para que el programa de alta la cargue de nuevo.
+
+## 4. Verificar pagos
+
+Pestaña **Verificador de pagos** de la ventana (o `migf pagos contribucion|tributos|mercantil "RUTA\planilla.xlsx"`).
+
+1. Elegir el tributo (Contribución inmobiliaria, Tributos domiciliarios o Adicional mercantil).
+2. Elegir la planilla de Excel con "Elegir planilla…" (si no se elige, usa la de la pestaña "Agregar cuentas").
+   Se lee la primera hoja; la fila de encabezados es la que tiene "CUENTA CORRIENTE". Si hay una fila
+   "NO PAGAR o PAGAN LOS …", solo se revisa la grilla de arriba.
+3. "Verificar pagos". Se abre el navegador (iniciar sesión si lo pide), recorre las páginas de Mis cuentas y,
+   para cada cuenta del tributo que está en la planilla, entra a "Ver histórico de facturas" y mira la
+   **primera fila (la factura más reciente)**. Solo mira: nunca toca "Pagar factura" ni cambia nada.
+
+Resultado: una **copia** de la planilla en la misma carpeta, `<nombre> - pagos AAAA-MM-DD HHMM.xlsx`, con una
+columna **Pago** al final de la tabla (la planilla original no se modifica). Valores:
+
+| Pago | Color |
+|---|---|
+| `Pago en fecha 02/12/2026` (fecha de pago del sitio) | verde |
+| `Pago con atraso 21/10/2026` | amarillo |
+| `A vencer (vence 22/12/2026)` u otro estado, tal como lo muestra el sitio | rojo |
+| `No está en Mis cuentas` (no figura, o figura como otro tributo) | rojo |
+| `Error al revisar: …` / `Sin revisar (se detuvo antes)` | rojo |
+
+En **Tributos domiciliarios** y **Adicional mercantil** además se controla que la cuenta sea de ese
+tributo. Para eso se mira la última factura (los mismos conceptos que en "Descargar facturas"). Si es del
+otro, se agrega al final, en rojo y negrita, por ejemplo `· OJO: la factura es de Tributos domiciliarios`.
+Lo averiguado se recuerda, así la próxima vez no se vuelve a bajar la factura.
+
+Al terminar, la ventana ofrece abrirla; "Abrir última planilla con pagos" la vuelve a abrir. Si se corta
+(Detener, se cierra el navegador), igual se guarda lo revisado hasta ese momento. Si se vuelve a verificar
+una copia ya verificada, se reusa su columna "Pago".
 
 ## Problemas frecuentes
 

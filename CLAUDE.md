@@ -14,23 +14,25 @@ Automatización con Python + Playwright de "Mi gestión de facturas" de la Inten
 | `descargar_facturas_migf.py` | Descarga el PDF de la factura más reciente de cada cuenta | No |
 | `agregar_cuentas_migf.py` | Agrega cuentas de Contribución Inmobiliaria o Tributos Domiciliarios leyendo su planilla | **Sí** |
 | `eliminar_cuentas_migf.py` | Quita cuentas de la grilla "NO PAGAR o PAGAN LOS PROP." | **Sí, irreversible** |
-| `gui_migf.py` | Ventana tkinter: corre los tres como subprocesos y muestra su salida | — |
+| `verificar_pagos_migf.py` | Verificador de pagos: estado de la última factura de cada cuenta de una planilla → copia con columna "Pago" | No |
+| `gui_migf.py` | Ventana tkinter: corre los programas como subprocesos y muestra su salida | — |
 | `migf.py` | Punto de entrada del `.exe`: sin argumentos abre la ventana; `facturas`/`agregar`/`quitar` + opciones = línea de comandos | — |
 | `construir.bat` | Genera el `.exe` con PyInstaller en `dist\` y al final llama a `armar_actualizador.py` | — |
 | `actualizador_migf.py` / `armar_actualizador.py` | Actualizador de un solo archivo `dist\Actualizar Asistente de Tributos.exe` (ver "Empaquetado") | — |
 | `INSTRUCCIONES.md` | Manual para el personal (mantenerlo al día cuando cambie el comportamiento) | — |
 | `pruebas/` | Sitios simulados y pruebas (ver abajo) | — |
+| `.claude/skills/desktop-ui-expert/` | Skill del proyecto (pedida por el usuario el 2026-12-17) para diseñar UI de escritorio; usarla al tocar `gui_migf.py` | — |
 
 Cada programa tiene `ayuda` (`python <programa>.py ayuda`). El `.exe` se llama
 **"Asistente de Tributos Intendencia Montevideo"** (nombre pedido por el usuario).
 
 Opciones de cada programa (detalle en `ayuda` e `INSTRUCCIONES.md`):
 - descargar: `abrir` (solo abre Mis cuentas y deja la sesión para navegar a mano), `explorar`, `descargar`,
-  `descargar "TIPO"` (filtra por "Tipo de cuenta", parcial, sin tildes), `descargar cuenta N [N...]`. Cualquier `descargar`
+  `descargar "TIPO"` (filtra por "Tipo de cuenta", parcial, sin tildes; `"ADICIONAL MERCANTIL"` = TD con ese concepto en la factura), `descargar cuenta N [N...]`. Cualquier `descargar`
   acepta al final `saltear` (por defecto) o `sobrescribir` (global `SOBRESCRIBIR`; `CONTEO` resume bajadas/salteadas/reemplazadas).
   Carpeta de destino: `SALIDA` = `MIGF_SALIDA` o `facturas_descargadas`; la ventana la elige ("Elegir carpeta…", config
   `carpeta_facturas`; opción `si_existe`) y la pasa como `MIGF_SALIDA`.
-- agregar: `[contribucion|tributos] revisar|explorar|cargar N|cargar todas|verificar` (sin tipo = contribucion). Ver "Tributos
+- agregar: `[contribucion|tributos|mercantil] revisar|explorar|cargar N|cargar todas|verificar` (sin tipo = contribucion). Ver "Tributos
   domiciliarios" abajo.
   - `verificar` (2026-12-14, pedido porque había "agregadas" de Tributos que el usuario no encontraba en el sitio): recorre Mis
     cuentas con `listar_cuentas(page, avisar)`, escribe `verificacion[_tributos].csv` (está / falta / está pero como otro tipo /
@@ -39,6 +41,16 @@ Opciones de cada programa (detalle en `ayuda` e `INSTRUCCIONES.md`):
   - Causa probable de las falsas "agregada": el éxito se aceptaba con cualquier cartel de éxito visible. Desde 2026-12-14 exige
     "Cuenta registrada con éxito" **y** el número de cuenta visible; el error "ya está registrada" se anota como agregada.
     Cuenta 1752592 (Tributos) quedó "rechazada: ya está registrada" en el registro del exe.
+- pagos (2026-12-16, pestaña "Verificador de pagos"): `migf pagos contribucion|tributos "planilla.xlsx"`. Lee la 1.ª hoja (encabezado =
+  fila con "CUENTA CORRIENTE", corta en "NO PAGAR o PAGAN"), recorre Mis cuentas abriendo solo las del tipo que están en la planilla
+  (compara sin ceros a la izquierda; corta al encontrarlas todas) y lee la 1.ª fila del histórico con `LEER_PRIMERA_FILA` (por
+  encabezado; la fecha de pago es un `<input type=submit>`, se toma su `value`; se quitan `.ui-column-title`). Escribe "Pago en fecha
+  dd/mm/aaaa" / "Pago con atraso dd/mm/aaaa" (texto del sitio; el usuario escribió "Paga con atraso", se usó el del sitio) / otro estado
+  "(vence …)" / "No está en Mis cuentas", con color, en una columna "Pago" nueva al final (la de Contribución ya tiene otra "PAGO": la
+  nuestra se reconoce por un comentario en el encabezado). Guarda una COPIA `<nombre> - pagos AAAA-MM-DD HHMM.xlsx` (la original no se
+  toca; openpyxl puede perder imágenes/gráficos). Informa la ruta con `@@PAGOS {json}` (la ventana guarda `pagos_resultado`). Config:
+  `pagos_tipo`, `pagos_planilla_<tipo>` (si no, usa la planilla de Agregar). Probado con `pruebas/sitio_simulado_pagos.py` y con las
+  capturas reales `exploracion/historico_*`; falta probarlo en el sitio real.
 - eliminar: `revisar`, `eliminar <cuenta> [...]`, `eliminar todas` (pide escribir `SI`).
   La ventana solo permite quitar UNA cuenta por número (decisión del usuario); "todas" queda por línea de comandos.
 
@@ -97,6 +109,30 @@ Opciones de cada programa (detalle en `ayuda` e `INSTRUCCIONES.md`):
   con esa etiqueta, y `campo()` solo usa campos visibles. Pedirle al usuario `tributos explorar` (captura
   `exploracion/agregar_cuenta_tributos_*`) y ajustar `pruebas/sitio_simulado_agregar_tributos.py` al HTML real.
 - Ventana: la pestaña Agregar tiene opciones de tipo; `configuracion.json` guarda `planilla` (Contribución) y `planilla_tributos`.
+
+### Adicional Mercantil (desde 2026-12-16)
+
+- Planilla `Planillas/Adicional Mercantil.xlsx`: mismo formato que Tributos (1.ª hoja "DICIEMBRE 2026", fila 2 "PAGAMOS NOSOTROS",
+  corte "NO PAGAR o PAGAN LOS INQUILINOS" en la fila 37). `revisar`: 32 filas, 28 a cargar, 4 omitidas (sin cuenta corriente).
+- El desplegable del sitio no tiene "Adicional mercantil": **el usuario indicó agregarlas como "Tributos domiciliarios"**. Son cuentas
+  distintas de las de Tributos (p. ej. 18 de Julio 1018 local 1: Tributos 660171, Mercantil 660172).
+- Tercer tipo `mercantil` en `agregar_cuentas_migf.TIPOS`: `nombre` = "Tributos domiciliarios" (opción del sitio / tipo en Mis cuentas),
+  `titulo` = "Adicional mercantil" (lo que se muestra; global `TITULO`), `variable` = `MIGF_PLANILLA_MERCANTIL` (la ventana arma el entorno
+  con la `variable` de cada tipo), registros `*_mercantil.csv`, config `planilla_mercantil`. Sirve también en el Verificador de pagos.
+- **Cómo se distinguen (lo dijo el usuario, con una factura de ejemplo, cuenta 6063397)**: en los CONCEPTOS de la última factura,
+  "ADICIONAL MERCANTIL" ⇒ Mercantil; "TASA GENERAL" ⇒ Tributos domiciliarios. (Los de Tributos también traen "ADIC.ILUMINACIÓN": la
+  regex `adic(ional|\.)?\s*mercantil` no lo confunde.)
+- `descargar_facturas_migf`: `texto_pdf()` lee el PDF **sin librerías** (zlib + cadenas `(...)Tj`; el instalar `pypdf` fue denegado por
+  el clasificador de permisos y no hizo falta: las facturas son PDF simples; probado con las 61 reales de Tributos → todas "TASA
+  GENERAL"). `clase_factura()` → "mercantil"/"tributos"/None; `resultados/clasificacion_tributos.json` recuerda la clase por cuenta.
+  `obtener_pdf()` devuelve los bytes (`guardar_factura` lo envuelve). `descargar "ADICIONAL MERCANTIL"` recorre las TD y guarda solo
+  Mercantil en `ADICIONAL MERCANTIL/<cuenta>_ADICIONAL_MERCANTIL_<nro>.pdf`; `descargar "TRIBUTOS..."` saltea las Mercantil (sin abrirlas
+  si ya están clasificadas); sin filtro, cada una a su carpeta. `CONTEO["otro_tributo"]`. Sin ningún concepto ⇒ se toma como Tributos.
+- Verificador de pagos (`tributos`/`mercantil`): `clase_de()` (clasificación recordada o baja el PDF) y si no coincide agrega
+  " · OJO: la factura es de …" en negrita roja.
+- `agregar verificar`: `de_otro_tributo()` excluye de los "sobrantes" las cuentas de la planilla del otro tributo con el mismo `nombre`
+  y las clasificadas como del otro (guarda y restaura TODOS los globales de `usar_tipo`: los tests cambian las rutas).
+- Prueba: `pruebas/sitio_simulado_mercantil.py` (PDF sintéticos con cada concepto). Los tests deben redirigir `d.CLASIFICACION`.
 
 ### Google Drive (desde 2026-12-14; sus planillas son Hojas de cálculo de Google)
 
@@ -163,17 +199,16 @@ Opciones de cada programa (detalle en `ayuda` e `INSTRUCCIONES.md`):
 - **Al editar archivos con scripts Python escritos por heredoc, los `\n` dentro de textos se convirtieron más de una
   vez en saltos de línea reales** (rompía f-strings). Usá la herramienta Edit, o `print()` separados en lugar de `"\n..."`.
 - El `python.exe` del venv en Windows lanza un proceso hijo; para encontrar la ventana de la GUI buscá por título, no por PID.
-- Cerrar la ventana/terminar todos los procesos del `.exe` antes de regenerarlo; si no, PyInstaller falla con "Acceso denegado".
-  Si `construir.bat` dice "No se pudo apartar …" sin procesos del exe, suele ser una ventana del Explorador abierta dentro de
-  `dist\` (aunque sea en una subcarpeta): verlas con `(New-Object -ComObject Shell.Application).Windows() | % LocationURL` y
-  llevarlas a la carpeta del proyecto con `.Navigate(...)` (así se hizo el 2026-12-14).
+- Cerrar la ventana/terminar todos los procesos del `.exe` de `dist` antes de regenerarlo (`construir.bat` avisa y no cambia nada).
 
 ## Empaquetado
 
 `construir.bat` (desde PowerShell: `cmd /c ".\construir.bat"`; tarda ~1 min) deja `dist\Asistente de Tributos Intendencia Montevideo\`
-(~142 MB, ~1190 archivos). PyInstaller borra la carpeta del exe, pero desde el 2026-12-10 `construir.bat` aparta antes
-`perfil_navegador`, `facturas_descargadas`, `resultados`, `exploracion`, `Planillas` y `configuracion.json` en `respaldo_datos_exe\`
-y los devuelve al terminar (la sesión se conserva). Si quedó `respaldo_datos_exe\` de una corrida cortada, el .bat se niega a seguir. Borrar luego `build/` y el `.spec`. Para repartir: copiar la carpeta completa **sin** `perfil_navegador`, `resultados`, etc.
+(~142 MB, ~1190 archivos). Desde el 2026-12-16 PyInstaller construye en `build\nuevo` y el .bat reemplaza en `dist` **solo** el exe y
+`_internal` (aparta los viejos en `_version_anterior`, deshace si falla y reintenta hasta 20 veces mover `_internal`, que el antivirus
+retiene unos segundos recién creado). Los datos junto al exe (`Planillas`, `resultados`, `facturas_descargadas`, `configuracion.json`…) no
+se tocan. Antes los apartaba en `respaldo_datos_exe\` y fallaba si alguna carpeta estaba abierta en otro programa (Explorador, LibreOffice
+o un diálogo Abrir/Guardar que no se pudo identificar). El .bat borra `build/` y el `.spec` al final. Para repartir: copiar la carpeta completa **sin** `perfil_navegador`, `resultados`, etc.
 **Actualizador** (2026-12-14, pedido para mandar las versiones nuevas a otras PC): `armar_actualizador.py` (lo llama `construir.bat`)
 escribe `version.txt` (fecha y hora) junto al exe, zipea SOLO exe + `_internal` + `INSTRUCCIONES.md` + `version.txt` en
 `build\actualizador\programa.zip` (~57 MB) y lo mete con `--onefile --add-data` en `dist\Actualizar Asistente de Tributos.exe` (~68 MB).
@@ -193,6 +228,10 @@ Sitios simulados locales (no tocan el sitio real). Se corren desde la carpeta de
 - `sitio_simulado_descargar.py` (paginación, engranaje con título oculto, histórico, PDF por POST; args: nada, `tributos`, o `cuenta 1001 1007`;
   con `PRUEBA_REPETIR=1` corre otra vez saltear y otra sobrescribir y controla los conteos).
 - `sitio_simulado_verificar.py` (Mis cuentas paginado + planilla y registro de prueba; controla verificacion.csv y los pendientes).
+- `sitio_simulado_mercantil.py` (Tributos vs Adicional Mercantil por los conceptos del PDF: descargar filtrado, verificador con "OJO",
+  `de_otro_tributo`).
+- `sitio_simulado_pagos.py` (histórico como el real, "Pagar factura" que no debe tocarse; controla la columna Pago y la 2.ª corrida).
+  Ojo en los mocks: el engranaje debe ser un botón con `title="Gestionar cuenta"` y SIN texto (con texto, el nombre accesible cambia).
 - `sitio_simulado_eliminar.py` (tacho + diálogo de confirmación duplicado), `sitio_simulado_agregar.py` (éxito, rechazo, diálogo, formulario roto),
   `sitio_simulado_agregar_tributos.py` (desplegable de tipos; Tributos sin campo Unidad; registros separados),
   `prueba_drive_navegador.py` (Google simulado: elegir en el navegador, bajar oculto, sin sesión),
@@ -202,8 +241,8 @@ Los mocks deben reflejar el HTML real; si el sitio cambia, actualizarlos con las
 
 ## Estado y pendientes (al 2026-12-10)
 
-- Git: repo privado https://github.com/asisro/asistente-tributos-imm, rama `main`, un solo commit (`dd52bc0`). **Hay cambios sin
-  commitear** (descarga por páginas, arreglo de la fila, `descargar cuenta`, ventana, `INSTRUCCIONES.md`, `pruebas/`, este archivo).
+- Git: repo privado https://github.com/asisro/asistente-tributos-imm. `main` tiene solo `dd52bc0` (versión inicial). Todo lo demás
+  está en la rama `mejoras-tributos-y-actualizador` (commit `30aa4de`, subido el 2026-12-16, sin PR ni merge a `main`).
   Autor configurado en el repo: `asisro <asisro@users.noreply.github.com>`. No subir sin que el usuario lo pida.
 - Pestañas en blanco del visor del PDF (2026-12-11): cerrarlas después no funcionó en el sitio real, así que `guardar_factura`
   neutraliza antes del clic el `onclick="this.form.target = '_blank'"` del botón (lo pone en `_self`): el PDF se intercepta y se

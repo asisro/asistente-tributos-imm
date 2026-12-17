@@ -1,58 +1,64 @@
 @echo off
 rem Genera el ejecutable "Asistente de Tributos Intendencia Montevideo" en dist\ (solo en la PC de desarrollo).
 rem Requisitos: el entorno .venv con playwright, openpyxl y pyinstaller (pip install pyinstaller).
+rem
+rem Se construye en una carpeta aparte (build\nuevo) y despues se reemplazan SOLO el exe y _internal
+rem en dist\: los datos que hay junto al exe (sesion, facturas, registros, Planillas, configuracion)
+rem no se tocan, aunque alguna carpeta este abierta en otro programa.
 cd /d "%~dp0"
 set NOMBRE=Asistente de Tributos Intendencia Montevideo
 set DESTINO=dist\%NOMBRE%
-set RESPALDO=respaldo_datos_exe
+set NUEVO=build\nuevo\%NOMBRE%
+set VIEJO=%DESTINO%\_version_anterior
 
-rem PyInstaller borra la carpeta del exe. Se apartan antes los datos del usuario que hay ahi
-rem (sesion, facturas, registros, configuracion) y se devuelven al terminar.
-if exist "%RESPALDO%" (
-  echo !! Ya existe la carpeta %RESPALDO% de una construccion anterior que no termino.
-  echo    Revisala y devolve su contenido a "%DESTINO%" antes de volver a construir.
+if exist "%VIEJO%" rmdir /s /q "%VIEJO%"
+if exist "%VIEJO%" (
+  echo !! No se pudo borrar "%VIEJO%" de una construccion anterior. Cerra lo que la use y volve a ejecutar.
   goto :fin
-)
-mkdir "%RESPALDO%"
-for %%D in (perfil_navegador facturas_descargadas resultados exploracion Planillas) do (
-  if exist "%DESTINO%\%%D" move "%DESTINO%\%%D" "%RESPALDO%\" >nul
-)
-if exist "%DESTINO%\configuracion.json" move "%DESTINO%\configuracion.json" "%RESPALDO%\" >nul
-
-rem Si algo no se pudo apartar (carpeta abierta en el Explorador, PDF abierto...), NO se construye:
-rem PyInstaller lo borraria.
-set QUEDO=
-for %%D in (perfil_navegador facturas_descargadas resultados exploracion Planillas configuracion.json) do (
-  if exist "%DESTINO%\%%D" set QUEDO=%%D
-)
-if defined QUEDO (
-  echo.
-  echo !! No se pudo apartar "%QUEDO%": esta en uso. Cerra el asistente, las ventanas del Explorador
-  echo    y los PDF abiertos de esa carpeta, y volve a ejecutar construir.bat. No se borro nada.
-  set ERROR_CONSTRUCCION=1
-  goto :devolver
 )
 
 .venv\Scripts\python.exe -m PyInstaller --noconfirm --clean --windowed ^
   --name "%NOMBRE%" ^
+  --distpath build\nuevo --workpath build\trabajo ^
   --collect-all playwright ^
   --hidden-import descargar_facturas_migf --hidden-import agregar_cuentas_migf ^
   --hidden-import eliminar_cuentas_migf --hidden-import gui_migf ^
   --hidden-import openpyxl ^
   --hidden-import drive_migf ^
+  --hidden-import verificar_pagos_migf ^
   migf.py
-set ERROR_CONSTRUCCION=%errorlevel%
-
-:devolver
-rem Devolver los datos (aunque la construccion haya fallado).
-if not exist "%DESTINO%" mkdir "%DESTINO%"
-for %%D in (perfil_navegador facturas_descargadas resultados exploracion Planillas) do (
-  if exist "%RESPALDO%\%%D" move "%RESPALDO%\%%D" "%DESTINO%\" >nul
+if errorlevel 1 (
+  echo !! Fallo PyInstaller: no se cambio nada en "%DESTINO%".
+  goto :fin
 )
-if exist "%RESPALDO%\configuracion.json" move "%RESPALDO%\configuracion.json" "%DESTINO%\" >nul
-rmdir "%RESPALDO%" 2>nul
-if exist "%RESPALDO%" echo !! No se pudo devolver todo: revisar la carpeta %RESPALDO%.
-if not "%ERROR_CONSTRUCCION%"=="0" goto :fin
+
+rem Reemplazo: primero se aparta _internal (si el asistente esta abierto, Windows no deja y no se toca nada).
+if not exist "%DESTINO%" mkdir "%DESTINO%"
+mkdir "%VIEJO%"
+if exist "%DESTINO%\_internal" move "%DESTINO%\_internal" "%VIEJO%\" >nul
+if exist "%DESTINO%\_internal" (
+  rmdir "%VIEJO%" 2>nul
+  echo.
+  echo !! El asistente de dist esta abierto ^(no se pudo apartar _internal^). Cerralo y volve a ejecutar.
+  echo    No se cambio nada.
+  goto :fin
+)
+if exist "%DESTINO%\%NOMBRE%.exe" move "%DESTINO%\%NOMBRE%.exe" "%VIEJO%\" >nul
+rem Recien construida, el antivirus puede estar revisando _internal unos segundos: se reintenta.
+set INTENTOS=0
+:mover
+move "%NUEVO%\_internal" "%DESTINO%\" >nul 2>nul
+if not exist "%NUEVO%\_internal" goto :movido
+set /a INTENTOS+=1
+if %INTENTOS% GEQ 20 goto :movido
+echo    _internal todavia en uso, reintento %INTENTOS% de 20...
+ping -n 4 127.0.0.1 >nul
+goto :mover
+:movido
+move "%NUEVO%\%NOMBRE%.exe" "%DESTINO%\" >nul
+if not exist "%DESTINO%\%NOMBRE%.exe" goto :deshacer
+if not exist "%DESTINO%\_internal" goto :deshacer
+rmdir /s /q "%VIEJO%"
 
 rem Se copian solo los archivos que el personal necesita; NUNCA perfil_navegador, resultados ni facturas.
 copy /y INSTRUCCIONES.md "%DESTINO%\" >nul
@@ -71,5 +77,14 @@ echo Para actualizar o instalar en otra PC: mandar "dist\Actualizar Asistente de
 echo Se conservaron la sesion, las facturas y los registros que ya estaban junto al exe.
 echo Para repartir: copiar la carpeta "%DESTINO%" SIN perfil_navegador, facturas_descargadas, resultados ni exploracion.
 echo Se necesita Microsoft Edge (viene con Windows).
+goto :fin
+
+:deshacer
+echo !! No se pudo poner la version nueva: se vuelve a la anterior.
+if exist "%DESTINO%\_internal" if exist "%VIEJO%\_internal" rmdir /s /q "%DESTINO%\_internal"
+if exist "%DESTINO%\%NOMBRE%.exe" if exist "%VIEJO%\%NOMBRE%.exe" del "%DESTINO%\%NOMBRE%.exe"
+if exist "%VIEJO%\_internal" move "%VIEJO%\_internal" "%DESTINO%\" >nul
+if exist "%VIEJO%\%NOMBRE%.exe" move "%VIEJO%\%NOMBRE%.exe" "%DESTINO%\" >nul
+rmdir "%VIEJO%" 2>nul
 :fin
 pause
