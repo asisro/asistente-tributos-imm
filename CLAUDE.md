@@ -37,7 +37,8 @@ Opciones de cada programa (detalle en `ayuda` e `INSTRUCCIONES.md`):
   - `verificar` (2026-12-14, pedido porque había "agregadas" de Tributos que el usuario no encontraba en el sitio): recorre Mis
     cuentas con `listar_cuentas(page, avisar)`, escribe `verificacion[_tributos].csv` (está / falta / está pero como otro tipo /
     en el sitio pero no en la planilla) y a las que faltan con registro "agregada" les agrega una línea `no figura` → Cargar las
-    reintenta. Solo lectura en el sitio. `ultimo_estado()`: vale la última línea del registro por cuenta (ignorando "omitida").
+    reintenta; desde 2026-12-18 también anota `agregada` ("ya figura en Mis cuentas") las que están en el sitio y el registro no
+    tenía (el exe no tenía el registro de Contribución, cargada con Python, y mostraba 252 pendientes). Solo lectura en el sitio. `ultimo_estado()`: vale la última línea del registro por cuenta (ignorando "omitida").
   - Causa probable de las falsas "agregada": el éxito se aceptaba con cualquier cartel de éxito visible. Desde 2026-12-14 exige
     "Cuenta registrada con éxito" **y** el número de cuenta visible; el error "ya está registrada" se anota como agregada.
     Cuenta 1752592 (Tributos) quedó "rechazada: ya está registrada" en el registro del exe.

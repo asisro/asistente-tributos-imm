@@ -365,10 +365,14 @@ esté en el sitio. **No modifica nada en la Intendencia.** Tarda unos minutos (r
   del otro y las que el descargador o el verificador de pagos ya identificaron por su factura.
 - Las que **faltan** y figuraban `agregada` en el registro se anotan como `no figura`, así que
   "Cargar" las vuelve a intentar.
+- Las que **están** en el sitio y el registro de esta PC no tenía como agregadas (por ejemplo, se
+  cargaron desde otra computadora o con la versión de Python) se anotan como `agregada`: dejan de
+  figurar como pendientes y "Cargar" no las vuelve a intentar.
 - Si se aprieta "Detener" a mitad de camino, no se escribe nada.
 
-Usarlo desde la ventana o el `.exe` si las cuentas se cargaron desde ahí: el registro que lee es el
-que está junto al programa que se usa.
+Cada copia del programa tiene su propio registro (el que está junto al programa que se usa). En una
+PC nueva, o si los números de "Agregar cuentas" no coinciden con lo que hay en el sitio, correr
+primero "Verificar en Mis cuentas": deja el registro de esa PC al día.
 
 ## 3. Quitar las cuentas que no se pagan
 
