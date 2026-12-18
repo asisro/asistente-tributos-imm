@@ -71,6 +71,123 @@ Bajás el actualizador de la que quieras y lo ejecutás de la misma forma.
 
 - [**INSTRUCCIONES.md**](INSTRUCCIONES.md): el manual completo, con el detalle de cada tarea, las
   opciones y qué hacer si algo falla.
-- Para quien mantiene el programa: está hecho en Python (con Playwright para manejar el navegador y
-  openpyxl para las planillas). `construir.bat` arma el ejecutable y el actualizador. En la carpeta
-  `pruebas/` hay copias simuladas del sitio para probar los cambios sin tocar cuentas reales.
+- [**Información técnica**](#información-técnica) (abajo): para quien mantenga o modifique el programa.
+
+---
+
+## Información técnica
+
+### Tecnologías
+
+| Pieza | Para qué se usa |
+|---|---|
+| **Python 3** | Lenguaje de todo el proyecto. |
+| **[Playwright](https://playwright.dev/python/)** | Maneja el navegador: abre páginas, hace clics, completa formularios, lee tablas e intercepta las descargas. |
+| **Microsoft Edge** (`channel="msedge"`) | El navegador que se automatiza. Viene con Windows, así que el ejecutable no tiene que traer uno propio. |
+| **openpyxl** | Lee las planillas de Excel y escribe la copia con la columna "Pago" (colores, comentarios). |
+| **tkinter / ttk** | La ventana del asistente (viene con Python, sin dependencias extra). |
+| **PyInstaller** | Empaqueta todo en un `.exe` que no necesita Python instalado, y arma el actualizador de un solo archivo. |
+| **Biblioteca estándar** (`zlib`, `csv`, `json`, `urllib`…) | Lectura del texto de los PDF, registros CSV, configuración y descargas. |
+
+### Cómo está organizado
+
+| Archivo | Qué hace |
+|---|---|
+| `descargar_facturas_migf.py` | Descarga de facturas. También tiene lo común: abrir el navegador, iniciar sesión, recorrer "Mis cuentas". |
+| `agregar_cuentas_migf.py` | Lee la planilla, agrega cuentas y verifica cuáles están realmente en el sitio. |
+| `eliminar_cuentas_migf.py` | Quita cuentas (con controles: la cuenta y el padrón deben coincidir con la planilla). |
+| `verificar_pagos_migf.py` | Lee el estado de la última factura y escribe la copia de la planilla. |
+| `drive_migf.py` | Baja planillas de Google Drive. |
+| `gui_migf.py` | La ventana. Corre cada tarea como un proceso aparte y muestra lo que va escribiendo. |
+| `migf.py` | Punto de entrada del `.exe`: sin argumentos abre la ventana; con argumentos funciona por línea de comandos. |
+| `construir.bat`, `armar_actualizador.py`, `actualizador_migf.py` | Armado del ejecutable y del actualizador. |
+| `pruebas/` | Sitios simulados para probar sin tocar cuentas reales. |
+
+Cada tarea es también un programa de línea de comandos (`python <archivo>.py ayuda` muestra sus opciones).
+La ventana no repite la lógica: lanza esos mismos programas y lee su salida línea por línea. Para pasarle
+datos a la ventana (por ejemplo, dónde quedó la planilla de pagos) usan líneas especiales como `@@PAGOS {...}`.
+Para "Detener", la ventana crea un archivo `detener.flag` que los programas revisan entre cuenta y cuenta.
+
+### Problemas de la automatización y cómo se resolvieron
+
+El sitio de la Intendencia está hecho con **JSF / PrimeFaces**: casi todo se actualiza por AJAX, sin
+recargar la página. Estos fueron los puntos difíciles:
+
+- **Esperar a que la página termine.** La red queda quieta antes de que aparezca la pantalla siguiente
+  (hay un indicador de carga propio). En lugar de esperar "a la red", se espera a que aparezca un elemento
+  concreto de la pantalla siguiente (la tabla del histórico, el mensaje de éxito, etc.).
+- **Texto oculto en las tablas.** Cada celda trae un título oculto (`<span class="ui-column-title">`) para la
+  vista de celular. Comparar con `textContent` fallaba. Se compara con el texto **visible** (`inner_text()`),
+  y al leer tablas se descartan esos títulos.
+- **Paginado.** "Mis cuentas" muestra 5 cuentas por página y el paginador solo muestra unos 10 números a la vez.
+  Para ir a una página lejana se salta al número visible más cercano y se repite. Se descarga mientras se
+  recorre, página por página, para no tener que leer primero cientos de cuentas.
+- **El PDF de la factura.** El número de factura es un botón de formulario con
+  `onclick="this.form.target='_blank'"`: abre el PDF en una pestaña nueva, y volver a pedir esa dirección
+  no devuelve el PDF. La solución: antes del clic se cambia el destino del formulario a la misma pestaña, y se
+  **intercepta la respuesta** con `context.route()`. Se guardan los bytes del PDF y al navegador se le contesta
+  "204 sin contenido", así la página no cambia y no quedan pestañas en blanco.
+- **Distinguir Adicional mercantil de Tributos domiciliarios.** En el sitio las dos son "Tributos domiciliarios".
+  La diferencia está en los conceptos de la factura ("ADICIONAL MERCANTIL" o "TASA GENERAL"). El texto del PDF
+  se lee **sin bibliotecas externas**: se descomprimen los bloques del PDF con `zlib` y se extraen las cadenas
+  de texto. El resultado se recuerda por cuenta para no volver a abrir la factura.
+- **Diálogos de confirmación.** Al quitar una cuenta, PrimeFaces va acumulando copias ocultas del mismo diálogo:
+  se usa siempre la última copia, se espera el mensaje de éxito y se recarga la lista después de cada baja.
+  El diálogo "La cuenta está dada de baja, ¿deseas continuar?" nunca se confirma.
+- **Saber si algo salió bien de verdad.** Una cuenta se da por agregada solo si aparece "Cuenta registrada
+  con éxito" **y** el número de cuenta en pantalla. Además, "Verificar en Mis cuentas" recorre el sitio y
+  compara contra la planilla, para detectar diferencias.
+- **Seguridad.** El descargador y el verificador de pagos solo leen: nunca hacen clic en elementos con textos
+  como eliminar, quitar, agregar o pagar, y rechazan cualquier diálogo de confirmación.
+- **Iniciar sesión.** El login con ID Uruguay pide un código por correo, así que lo hace la persona. El navegador
+  usa un **perfil persistente** (en `%LOCALAPPDATA%`), así la sesión dura entre usos. Como Edge no da un error
+  claro si ese perfil ya está abierto, el programa lo detecta antes (por el archivo de bloqueo) y avisa.
+- **Redirecciones durante la carga.** A veces el sitio redirige mientras carga y Playwright informa
+  `net::ERR_ABORTED`. Se tolera ese caso y se sigue con la página a la que se llegó.
+- **Errores sueltos.** Si una cuenta falla, se guarda una captura de la pantalla y el motivo, y se sigue con la
+  siguiente. Solo se frena si se cierra el navegador, vence la sesión o hay muchos errores seguidos.
+
+### Google Drive sin credenciales técnicas
+
+Para no exigir crear credenciales en Google Cloud, las planillas de Drive se bajan **usando la sesión del navegador**:
+la persona inicia sesión en Google en la misma ventana de Edge del asistente, abre la planilla, y el programa
+detecta su identificador y la baja con la exportación a Excel de Google Sheets
+(`/export?format=xlsx`), aprovechando las cookies de esa sesión. Para que Google no bloquee el inicio de sesión,
+ese navegador se abre sin las marcas de automatización. Si la respuesta no es un archivo de Excel válido, se
+avisa que falta iniciar sesión.
+
+### Ejecutable y actualizador
+
+- **PyInstaller en modo carpeta** (no "un solo archivo"): arranca más rápido y los antivirus lo marcan menos.
+- `construir.bat` construye en una carpeta aparte y después reemplaza **solo** el `.exe` y `_internal`, sin
+  tocar los datos que hay al lado (sesión, planillas, facturas, registros). Reintenta el reemplazo porque los
+  antivirus retienen unos segundos los archivos recién creados.
+- El ejecutable no tiene consola: `migf.py` redirige la salida y fuerza UTF-8, porque si no la ventana
+  mostraba los acentos rotos y los mensajes desordenados.
+- El **actualizador** es un `.exe` de un solo archivo que lleva adentro un `.zip` con la versión nueva. Encuentra
+  la instalación, se niega a actualizar si el asistente está abierto **desde esa carpeta** (mirando la ruta de
+  cada proceso, para no confundirse con copias de otros usuarios en un servidor), aparta la versión anterior y
+  la restaura si algo falla.
+
+### Pruebas
+
+No se prueba contra el sitio real: hace falta un login personal, y agregar o quitar cuentas cambia datos de
+verdad. En `pruebas/` hay **sitios simulados**: pequeños servidores web locales que reproducen el HTML real
+(tomado de capturas), con sus trampas: títulos ocultos, paginado, diálogos duplicados y PDF por formulario.
+Cada prueba corre el programa contra el simulado y controla el resultado:
+
+```
+.venv\Scripts\python.exe pruebas\sitio_simulado_descargar.py "<carpeta del proyecto>" "<carpeta temporal>"
+```
+
+### Preparar el entorno de desarrollo
+
+```
+python -m venv .venv
+.venv\Scripts\pip install playwright openpyxl pyinstaller
+.venv\Scripts\python.exe gui_migf.py        # abre la ventana
+construir.bat                               # arma dist\ con el .exe y el actualizador
+```
+
+Los datos personales (sesión del navegador, planillas, facturas, registros) están excluidos del repositorio
+en `.gitignore`.
