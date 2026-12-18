@@ -16,20 +16,25 @@ Es la forma más simple de usar los tres programas: no requiere instalar Python 
 1. Copiar la carpeta completa `Asistente de Tributos Intendencia Montevideo` a la computadora
    (sirve cualquier Windows 10/11; usa el Microsoft Edge que ya trae).
 2. Poner las planillas (`Copia de Contribución.xlsx`, `Tributos domiciliarios.xlsx`, `Adicional Mercantil.xlsx`) en la subcarpeta
-   `Planillas`, o elegirlas desde la pestaña "Agregar cuentas" con "Elegir de la PC…" o
-   "Elegir de Google Drive…" (queda recordada la de cada tipo; ver "Planillas desde Google Drive").
-3. Abrir `Asistente de Tributos Intendencia Montevideo.exe`. Tiene cuatro pestañas:
+   `Planillas`, o elegirlas en "Agregar cuentas" con "De la PC…" o "De Google Drive…" (queda recordada
+   la de cada tipo; ver "Planillas desde Google Drive").
+3. Abrir `Asistente de Tributos Intendencia Montevideo.exe`. A la izquierda está la lista de tareas (se
+   cambia con un clic o con Ctrl+1 a Ctrl+4) y accesos a las carpetas Planillas, facturas y registros:
    - **Descargar facturas**: elegir el tipo de cuenta (o dejar "(todos)") y "Descargar"; o escribir
-     una o varias cuentas corrientes y "Descargar esa cuenta"; o abrir "Mis cuentas" para navegar a mano.
-   - **Agregar cuentas**: elegir el tipo (Contribución inmobiliaria, Tributos domiciliarios o Adicional mercantil), "Revisar",
-     luego cargar una cantidad chica de prueba y después todas.
-   - **Quitar una cuenta**: escribir la cuenta corriente y "Quitar cuenta". Solo quita cuentas de la
+     una o varias cuentas corrientes y "Descargar esas cuentas"; o abrir "Mis cuentas" para navegar a mano.
+   - **Agregar cuentas**: elegir el tipo (Contribución inmobiliaria, Tributos domiciliarios o Adicional mercantil).
+     Se ven los números de la planilla (filas, ya agregadas, pendientes, omitidas) y la lista de pendientes;
+     el número rojo junto a "Agregar cuentas" son las pendientes. "Revisar planilla", luego "Probar con" una
+     cantidad chica y después "Cargar las N pendientes".
+   - **Quitar una cuenta**: escribir la cuenta corriente y "Quitar cuenta…". Solo quita cuentas de la
      grilla "NO PAGAR o PAGAN LOS PROP." y pide confirmación. Para quitar varias a la vez se usa
      la línea de comandos (`migf quitar eliminar todas`, ver abajo).
-   - **Verificador de pagos**: elegir el tributo y la planilla, y "Verificar pagos". Anota el estado de la
+   - **Verificar pagos**: elegir el tributo y la planilla, y "Verificar pagos". Anota el estado de la
      última factura de cada cuenta en una columna "Pago" (ver "4. Verificar pagos").
 4. El inicio de sesión (ID Uruguay y código del correo) se hace en la ventana del navegador que se abre.
-   Lo que va pasando se ve en el panel de registro. **Detener** frena entre una cuenta y la siguiente.
+   Lo que va pasando se ve en el **Registro** (abajo; Ctrl+L lo muestra u oculta) y en la barra de estado
+   (cuenta actual, avance y tiempo). **Detener** (o Esc) frena entre una cuenta y la siguiente.
+   F5 hace la acción principal de la tarea elegida. A la derecha: última actividad y archivos recientes.
 
 Los resultados quedan junto al `.exe`, en `resultados`, `facturas_descargadas` y `exploracion`.
 La sesión iniciada no queda junto al `.exe`: se guarda en
@@ -192,7 +197,7 @@ facturas_descargadas\
 
 Cada archivo se llama `cuenta_tipo_numero-de-documento.pdf`.
 
-**Otra carpeta de destino:** en la ventana, "Elegir carpeta…" (pestaña "Descargar facturas") elige
+**Otra carpeta de destino:** en la ventana, "Cambiar…" (tarea "Descargar facturas") elige
 dónde se guardan los recibos; se recuerda para la próxima vez y "Abrir carpeta de PDF" abre esa.
 Dentro se crea igual una subcarpeta por tipo de cuenta. Por línea de comandos, con la variable
 `MIGF_SALIDA` (`$env:MIGF_SALIDA = "D:\Recibos"` en PowerShell).
@@ -226,8 +231,8 @@ Sirve para tres tipos de cuenta, cada uno con su planilla:
 registros (`_mercantil` en el nombre de los archivos). Por ahora, al verificar Tributos aparecen como
 "en Mis cuentas pero no en la planilla" (y al verificar Mercantil, las de Tributos): es esperable.
 
-En la ventana se elige el tipo con las opciones de la pestaña "Agregar cuentas". Cada tipo recuerda
-su propia planilla ("Elegir planilla…" cambia la del tipo elegido).
+En la ventana se elige el tipo con las opciones de "Agregar cuentas". Cada tipo recuerda
+su propia planilla ("De la PC…" cambia la del tipo elegido).
 
 Lee **solo la primera hoja** de la planilla (en Tributos, la del mes más reciente, por ejemplo
 "DICIEMBRE 2026"). Usa las columnas DIRECCIÓN, PADRÓN, CUENTA CORRIENTE y COMENTARIOS. **Solo carga
@@ -247,7 +252,7 @@ Ejemplos para Tributos domiciliarios:
 
 ### Planillas desde Google Drive (solo en la ventana)
 
-En la pestaña "Agregar cuentas", **"Elegir de Google Drive…"** abre Google Drive en el navegador
+En "Agregar cuentas", **"De Google Drive…"** abre Google Drive en el navegador
 del asistente (Edge). No hace falta configurar nada:
 
 1. La primera vez, iniciar sesión con la cuenta de Google del estudio, como en cualquier navegador.
@@ -262,7 +267,7 @@ del asistente (Edge). No hace falta configurar nada:
 - La sesión de Google queda guardada en el mismo perfil del navegador que la de la Intendencia.
   Para cerrarla, entrar con "Abrir Mis cuentas para navegar a mano", ir a google.com y salir.
 - La próxima vez, Drive se abre en la última carpeta usada.
-- Para volver a una planilla de la PC, usar "Elegir de la PC…".
+- Para volver a una planilla de la PC, usar "De la PC…".
 - El asistente solo **lee**: no modifica nada en Drive.
 - Si Google no deja iniciar sesión ("Este navegador o app pueden no ser seguros"), avisar: es una
   protección de Google contra navegadores automatizados.
@@ -399,10 +404,10 @@ Si más adelante una cuenta quitada vuelve a la grilla de arriba, borrar sus lí
 
 ## 4. Verificar pagos
 
-Pestaña **Verificador de pagos** de la ventana (o `migf pagos contribucion|tributos|mercantil "RUTA\planilla.xlsx"`).
+Tarea **Verificar pagos** de la ventana (o `migf pagos contribucion|tributos|mercantil "RUTA\planilla.xlsx"`).
 
 1. Elegir el tributo (Contribución inmobiliaria, Tributos domiciliarios o Adicional mercantil).
-2. Elegir la planilla de Excel con "Elegir planilla…" (si no se elige, usa la de la pestaña "Agregar cuentas").
+2. Elegir la planilla de Excel con "Elegir planilla…" (si no se elige, usa la de "Agregar cuentas").
    Se lee la primera hoja; la fila de encabezados es la que tiene "CUENTA CORRIENTE". Si hay una fila
    "NO PAGAR o PAGAN LOS …", solo se revisa la grilla de arriba.
 3. "Verificar pagos". Se abre el navegador (iniciar sesión si lo pide), recorre las páginas de Mis cuentas y,
