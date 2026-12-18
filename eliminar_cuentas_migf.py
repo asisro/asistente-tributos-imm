@@ -19,7 +19,7 @@ from playwright.sync_api import TimeoutError as PWTimeout
 from agregar_cuentas_migf import RESULTADOS, escribir_csv, leer_planilla, sesion_perdida
 from descargar_facturas_migf import (
     START_URL, cambiar_pagina, completar_credenciales, detener_pedido, ejecutar, esperar_login_completo,
-    filas_cuentas, ir_a_pagina, lanzar_navegador, listar_cuentas, pagina_actual, paginador, sync_playwright,
+    filas_cuentas, ir_a, ir_a_pagina, lanzar_navegador, listar_cuentas, pagina_actual, paginador, sync_playwright,
     volcar_pantalla, volver_a_cuentas,
 )
 
@@ -190,7 +190,7 @@ def main():
         ctx = lanzar_navegador(p)
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
         page.on("dialog", lambda d: d.dismiss())
-        page.goto(START_URL)
+        ir_a(page, START_URL)
         completar_credenciales(page)
         esperar_login_completo(page)
         eliminar(page, a_quitar)

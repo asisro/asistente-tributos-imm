@@ -6,7 +6,7 @@ Tres programas para "Mi gestión de facturas" de la Intendencia de Montevideo
 | Programa | Para qué sirve | ¿Modifica algo en la Intendencia? |
 |---|---|---|
 | `descargar_facturas_migf.py` | Descarga en PDF la factura más reciente de cada cuenta | No |
-| `agregar_cuentas_migf.py` | Agrega cuentas de Contribución Inmobiliaria desde la planilla | **Sí** |
+| `agregar_cuentas_migf.py` | Agrega cuentas de Contribución Inmobiliaria, Tributos Domiciliarios o Adicional Mercantil desde su planilla | **Sí** |
 | `eliminar_cuentas_migf.py` | Quita las cuentas de la grilla "NO PAGAR o PAGAN LOS PROP." | **Sí** |
 
 ## Versión con ventana: "Asistente de Tributos Intendencia Montevideo"
@@ -15,20 +15,27 @@ Es la forma más simple de usar los tres programas: no requiere instalar Python 
 
 1. Copiar la carpeta completa `Asistente de Tributos Intendencia Montevideo` a la computadora
    (sirve cualquier Windows 10/11; usa el Microsoft Edge que ya trae).
-2. Poner la planilla en la subcarpeta `Planillas`, o elegirla desde la pestaña "Agregar cuentas"
-   con el botón "Elegir planilla…" (queda recordada).
-3. Abrir `Asistente de Tributos Intendencia Montevideo.exe`. Tiene tres pestañas:
-   - **Descargar facturas**: elegir el tipo de cuenta (o dejar "(todos)") y "Descargar", o abrir
-     "Mis cuentas" para navegar a mano.
-   - **Agregar cuentas**: "Revisar", luego cargar una cantidad chica de prueba y después todas.
+2. Poner las planillas (`Copia de Contribución.xlsx`, `Tributos domiciliarios.xlsx`, `Adicional Mercantil.xlsx`) en la subcarpeta
+   `Planillas`, o elegirlas desde la pestaña "Agregar cuentas" con "Elegir de la PC…" o
+   "Elegir de Google Drive…" (queda recordada la de cada tipo; ver "Planillas desde Google Drive").
+3. Abrir `Asistente de Tributos Intendencia Montevideo.exe`. Tiene cuatro pestañas:
+   - **Descargar facturas**: elegir el tipo de cuenta (o dejar "(todos)") y "Descargar"; o escribir
+     una o varias cuentas corrientes y "Descargar esa cuenta"; o abrir "Mis cuentas" para navegar a mano.
+   - **Agregar cuentas**: elegir el tipo (Contribución inmobiliaria, Tributos domiciliarios o Adicional mercantil), "Revisar",
+     luego cargar una cantidad chica de prueba y después todas.
    - **Quitar una cuenta**: escribir la cuenta corriente y "Quitar cuenta". Solo quita cuentas de la
      grilla "NO PAGAR o PAGAN LOS PROP." y pide confirmación. Para quitar varias a la vez se usa
      la línea de comandos (`migf quitar eliminar todas`, ver abajo).
+   - **Verificador de pagos**: elegir el tributo y la planilla, y "Verificar pagos". Anota el estado de la
+     última factura de cada cuenta en una columna "Pago" (ver "4. Verificar pagos").
 4. El inicio de sesión (ID Uruguay y código del correo) se hace en la ventana del navegador que se abre.
    Lo que va pasando se ve en el panel de registro. **Detener** frena entre una cuenta y la siguiente.
 
 Los resultados quedan junto al `.exe`, en `resultados`, `facturas_descargadas` y `exploracion`.
-No se comparte la carpeta `perfil_navegador` (guarda la sesión iniciada).
+La sesión iniciada no queda junto al `.exe`: se guarda en
+`%LOCALAPPDATA%\Asistente de Tributos Intendencia Montevideo\perfil_navegador` y la comparten la
+ventana y los programas en Python, así que alcanza con iniciar sesión una vez. Solo puede haber
+un navegador del asistente abierto a la vez.
 
 Desde la línea de comandos el mismo `.exe` acepta: `facturas`, `agregar` o `quitar` seguidos de las
 opciones de cada programa, por ejemplo `"Asistente de Tributos Intendencia Montevideo.exe" quitar eliminar 242607`
@@ -36,6 +43,22 @@ opciones de cada programa, por ejemplo `"Asistente de Tributos Intendencia Monte
 
 Para generar el `.exe` (solo en la computadora de desarrollo): ejecutar `construir.bat`; el resultado queda
 en `dist`. Hay que repetirlo cada vez que se cambie el código.
+
+### Instalar o actualizar en otra computadora: `Actualizar Asistente de Tributos.exe`
+
+`construir.bat` también arma `dist\Actualizar Asistente de Tributos.exe`: un solo archivo (~70 MB) que lleva
+adentro la última versión. Se manda ese archivo (por correo, pendrive, Drive…) y en la otra computadora:
+
+1. Cerrar el asistente si está abierto (si no, el actualizador avisa y no cambia nada).
+2. Ejecutar `Actualizar Asistente de Tributos.exe`. Muestra la versión que trae y la carpeta donde encontró el
+   asistente (la versión instalada se ve también en el título de la ventana del asistente). Si no lo encuentra,
+   o es otra carpeta, "Cambiar carpeta…" y elegir la carpeta donde está el `.exe`. Si se elige una carpeta sin
+   asistente, lo **instala** ahí (sirve también para la primera instalación).
+3. "Actualizar". Reemplaza solo el programa; **conserva** `configuracion.json`, `Planillas`, `resultados`,
+   `facturas_descargadas`, `exploracion` y la sesión de ID Uruguay. Opcionalmente crea el acceso directo en
+   el Escritorio.
+
+Windows puede mostrar "Windows protegió su PC" la primera vez: "Más información" → "Ejecutar de todas formas".
 
 El resto de este documento explica los programas Python originales.
 
@@ -70,7 +93,7 @@ El mismo texto aparece si se escribe una opción que no existe.
 
 ### Inicio de sesión
 
-Se abre una ventana de Chromium. En ella:
+Se abre una ventana de Microsoft Edge. En ella:
 
 1. Elegir el método de identificación (por ejemplo, "Usuario Gub.uy").
 2. Ingresar usuario y contraseña.
@@ -103,7 +126,7 @@ cierre. En este modo los clics son suyos: el programa no protege contra eliminar
 Lo que descargue queda en `facturas_descargadas\manual\`.
 
 Mientras esa ventana esté abierta no se puede ejecutar otro de los programas, porque comparten
-el perfil del navegador.
+el perfil del navegador (aparece el aviso "La sesión ya está en uso").
 
 ### Todas las cuentas
 
@@ -118,12 +141,36 @@ Recorre todas las páginas de "Mis cuentas" y baja la factura más reciente de c
 ```powershell
 .\.venv\Scripts\python.exe descargar_facturas_migf.py descargar "TRIBUTOS DOMICILIARIOS"
 .\.venv\Scripts\python.exe descargar_facturas_migf.py descargar "CONTRIBUCION INMOBILIARIA"
+.\.venv\Scripts\python.exe descargar_facturas_migf.py descargar "ADICIONAL MERCANTIL"
 ```
 
 - El nombre se compara con la columna "Tipo de cuenta".
 - No importan las mayúsculas ni las tildes, y alcanza con una parte (`"contribucion"`).
 - Si tiene espacios, va entre comillas.
 - Si no coincide ninguna, muestra los tipos disponibles.
+
+**Tributos domiciliarios y Adicional Mercantil.** En el sitio las dos son cuentas "TRIBUTOS
+DOMICILIARIOS". Se distinguen por los conceptos de la última factura: si tiene **"ADICIONAL
+MERCANTIL"** es de Adicional Mercantil; si tiene **"TASA GENERAL"**, de Tributos domiciliarios.
+
+- Al bajar una factura de esas cuentas, el programa la lee y la guarda en la carpeta que corresponde
+  (`ADICIONAL MERCANTIL` o `TRIBUTOS DOMICILIARIOS`).
+- `descargar "ADICIONAL MERCANTIL"` guarda solo las de Adicional Mercantil y `descargar "TRIBUTOS
+  DOMICILIARIOS"` solo las de Tributos. La primera vez tiene que abrir todas las cuentas de Tributos
+  domiciliarios para saber de cuál es cada una. Después lo recuerda
+  (`resultados\clasificacion_tributos.json`) y saltea las del otro tributo sin abrirlas.
+- Si una factura no tiene ninguno de los dos conceptos, avisa y la toma como Tributos domiciliarios.
+
+### Una o varias cuentas por número de cuenta corriente
+
+```powershell
+.\.venv\Scripts\python.exe descargar_facturas_migf.py descargar cuenta 242564
+.\.venv\Scripts\python.exe descargar_facturas_migf.py descargar cuenta 242564 5185880
+```
+
+- Recorre las páginas de "Mis cuentas" hasta encontrar todas las pedidas y se detiene ahí.
+- Al final avisa de las que no están en "Mis cuentas".
+- Con el `.exe`: `... .exe facturas descargar cuenta 242564`.
 
 ### Explorar (solo para diagnóstico)
 
@@ -139,21 +186,90 @@ qué pasó si el sitio cambia y la descarga deja de funcionar.
 ```
 facturas_descargadas\
     TRIBUTOS DOMICILIARIOS\
+    ADICIONAL MERCANTIL\
     CONTRIBUCION INMOBILIARIA\
 ```
 
-Cada archivo se llama `cuenta_tipo_numero-de-documento.pdf`. Si la factura más reciente ya está
-descargada, no se vuelve a bajar.
+Cada archivo se llama `cuenta_tipo_numero-de-documento.pdf`.
+
+**Otra carpeta de destino:** en la ventana, "Elegir carpeta…" (pestaña "Descargar facturas") elige
+dónde se guardan los recibos; se recuerda para la próxima vez y "Abrir carpeta de PDF" abre esa.
+Dentro se crea igual una subcarpeta por tipo de cuenta. Por línea de comandos, con la variable
+`MIGF_SALIDA` (`$env:MIGF_SALIDA = "D:\Recibos"` en PowerShell).
+
+**Si el recibo ya existe en la carpeta:** en la ventana se elige "Saltearlo" (no se baja de nuevo;
+es lo que pasa si no se indica nada) o "Sobrescribirlo" (se baja otra vez y reemplaza al que estaba).
+Por línea de comandos se agrega `saltear` o `sobrescribir` al final:
+
+```powershell
+.\.venv\Scripts\python.exe descargar_facturas_migf.py descargar tributos sobrescribir
+.\.venv\Scripts\python.exe descargar_facturas_migf.py descargar cuenta 242564 sobrescribir
+```
+
+Al terminar muestra cuántos se bajaron, cuántos se saltearon y cuántos se reemplazaron.
 
 Si una cuenta falla, sigue con las demás y al final lista las que quedaron sin descargar. Con
 3 fallos seguidos se detiene.
 
-## 2. Agregar cuentas de Contribución Inmobiliaria
+## 2. Agregar cuentas (Contribución Inmobiliaria, Tributos Domiciliarios o Adicional Mercantil)
 
-Lee la **primera hoja** de `Planillas\Copia de Contribución.xlsx`. Usa las columnas
-DIRECCIÓN, PADRÓN, CUENTA CORRIENTE y COMENTARIOS. **Solo carga la grilla de arriba**: lo que
-está debajo de la fila "NO PAGAR o PAGAN LOS PROP." no se carga. La unidad se toma del final de la dirección
-(`ap 503` da `503`).
+Sirve para tres tipos de cuenta, cada uno con su planilla:
+
+| Tipo | Planilla | Se indica con |
+|---|---|---|
+| Contribución inmobiliaria | `Planillas\Copia de Contribución.xlsx` | nada (es el tipo por defecto) |
+| Tributos domiciliarios | `Planillas\Tributos domiciliarios.xlsx` | `tributos` antes de la opción |
+| Adicional mercantil | `Planillas\Adicional Mercantil.xlsx` | `mercantil` antes de la opción |
+
+**Adicional mercantil**: el sitio no tiene ese tipo, así que estas cuentas se agregan como
+"Tributos domiciliarios". Igual se manejan aparte: tienen su propia planilla y sus propios
+registros (`_mercantil` en el nombre de los archivos). Por ahora, al verificar Tributos aparecen como
+"en Mis cuentas pero no en la planilla" (y al verificar Mercantil, las de Tributos): es esperable.
+
+En la ventana se elige el tipo con las opciones de la pestaña "Agregar cuentas". Cada tipo recuerda
+su propia planilla ("Elegir planilla…" cambia la del tipo elegido).
+
+Lee **solo la primera hoja** de la planilla (en Tributos, la del mes más reciente, por ejemplo
+"DICIEMBRE 2026"). Usa las columnas DIRECCIÓN, PADRÓN, CUENTA CORRIENTE y COMENTARIOS. **Solo carga
+la grilla de arriba** ("PAGAMOS NOSOTROS"): lo que está debajo de la fila "NO PAGAR o PAGAN LOS PROP."
+o "NO PAGAR o PAGAN LOS INQUILINOS" no se carga. En el sitio elige el tipo correspondiente en
+"Tipo de cuenta". La unidad se toma del final de la dirección (`ap 503` da `503`) y se completa
+solo si el formulario tiene el campo Unidad.
+
+Ejemplos para Tributos domiciliarios:
+
+```powershell
+.\.venv\Scripts\python.exe agregar_cuentas_migf.py tributos revisar
+.\.venv\Scripts\python.exe agregar_cuentas_migf.py tributos explorar
+.\.venv\Scripts\python.exe agregar_cuentas_migf.py tributos cargar 1
+.\.venv\Scripts\python.exe agregar_cuentas_migf.py tributos cargar todas
+```
+
+### Planillas desde Google Drive (solo en la ventana)
+
+En la pestaña "Agregar cuentas", **"Elegir de Google Drive…"** abre Google Drive en el navegador
+del asistente (Edge). No hace falta configurar nada:
+
+1. La primera vez, iniciar sesión con la cuenta de Google del estudio, como en cualquier navegador.
+2. Navegar hasta la planilla y **abrirla con doble clic**.
+3. El asistente detecta la planilla abierta, la baja como Excel (con todas sus pestañas) y cierra
+   el navegador.
+
+- **Cada vez que se usa** (Revisar, Cargar, Quitar) se baja la versión actual de Drive, sin mostrar
+  el navegador, así que siempre se trabaja con la planilla al día. La copia queda en
+  `Planillas\Google Drive\`. Si no se puede bajar (por ejemplo, se cerró la sesión de Google),
+  pregunta si seguir con la última copia.
+- La sesión de Google queda guardada en el mismo perfil del navegador que la de la Intendencia.
+  Para cerrarla, entrar con "Abrir Mis cuentas para navegar a mano", ir a google.com y salir.
+- La próxima vez, Drive se abre en la última carpeta usada.
+- Para volver a una planilla de la PC, usar "Elegir de la PC…".
+- El asistente solo **lee**: no modifica nada en Drive.
+- Si Google no deja iniciar sesión ("Este navegador o app pueden no ser seguros"), avisar: es una
+  protección de Google contra navegadores automatizados.
+
+Los pasos que siguen se muestran para Contribución; para Tributos es igual agregando `tributos`.
+Los archivos de Tributos llevan `_tributos` en el nombre (`vista_previa_tributos.csv`,
+`cuentas_agregadas_tributos.csv`); los de Adicional mercantil, `_mercantil`.
 
 Seguir este orden:
 
@@ -171,8 +287,9 @@ cargar o se va a omitir, y por qué. **Leerlo antes de cargar.** Prestar atenci�
 - **"sin unidad"**: se carga con la unidad vacía.
 - **"unidad con letras"**: confirmar que el sitio la acepta.
 
-Se omiten las filas sin cuenta corriente o padrón numérico, las cuentas repetidas y las
-direcciones donde no se puede saber cuál es la unidad.
+Se omiten las filas sin cuenta corriente o padrón numérico, las cuentas repetidas y (solo en
+Contribución) las direcciones donde no se puede saber cuál es la unidad. En Tributos eso queda
+como aviso y la fila se carga igual.
 
 ### Paso 2: explorar (opcional, no guarda nada)
 
@@ -206,7 +323,8 @@ antes de seguir.
 
 | Estado | Significado |
 |---|---|
-| `agregada` | El sitio confirmó el alta. No se vuelve a intentar |
+| `agregada` | El sitio confirmó el alta (o avisó que la cuenta ya estaba registrada). No se vuelve a intentar |
+| `no figura` | La anota "Verificar": figuraba agregada pero no está en "Mis cuentas". Se vuelve a intentar |
 | `rechazada` | El sitio mostró un error o pidió confirmación (ver la columna `nota`) |
 | `omitida` | La fila no se intentó porque faltan datos o son dudosos (ver `nota`) |
 | `revisar` | El sitio no respondió nada reconocible: verificar en "Mis cuentas" |
@@ -224,6 +342,28 @@ sin respuesta del sitio.
 
 No borrar este archivo: es lo que evita repetir altas. No dejarlo abierto en Excel mientras se
 carga, porque el programa no podría escribir en él.
+
+### Verificar que las cuentas estén en "Mis cuentas"
+
+```powershell
+.\.venv\Scripts\python.exe agregar_cuentas_migf.py tributos verificar
+```
+
+En la ventana: botón **"Verificar en Mis cuentas"** (del tipo elegido). Recorre todas las páginas de
+"Mis cuentas" y controla, fila por fila de la planilla (las que corresponde cargar), que la cuenta
+esté en el sitio. **No modifica nada en la Intendencia.** Tarda unos minutos (recorre ~75 páginas).
+
+- Genera `resultados\verificacion.csv` (o `verificacion_tributos.csv`; botón "Abrir verificación")
+  con el resultado de cada fila: `está`, `falta`, o `está pero como <otro tipo>`. También lista las
+  cuentas que están en el sitio con ese tipo pero no en la grilla de arriba de la planilla. En
+  Tributos domiciliarios y Adicional mercantil no cuenta ahí las del otro tributo: las de la planilla
+  del otro y las que el descargador o el verificador de pagos ya identificaron por su factura.
+- Las que **faltan** y figuraban `agregada` en el registro se anotan como `no figura`, así que
+  "Cargar" las vuelve a intentar.
+- Si se aprieta "Detener" a mitad de camino, no se escribe nada.
+
+Usarlo desde la ventana o el `.exe` si las cuentas se cargaron desde ahí: el registro que lee es el
+que está junto al programa que se usa.
 
 ## 3. Quitar las cuentas que no se pagan
 
@@ -257,6 +397,38 @@ recorrer la lista para comprobar que las quitadas ya no estén.
 Si más adelante una cuenta quitada vuelve a la grilla de arriba, borrar sus líneas de
 `resultados\cuentas_agregadas.csv` para que el programa de alta la cargue de nuevo.
 
+## 4. Verificar pagos
+
+Pestaña **Verificador de pagos** de la ventana (o `migf pagos contribucion|tributos|mercantil "RUTA\planilla.xlsx"`).
+
+1. Elegir el tributo (Contribución inmobiliaria, Tributos domiciliarios o Adicional mercantil).
+2. Elegir la planilla de Excel con "Elegir planilla…" (si no se elige, usa la de la pestaña "Agregar cuentas").
+   Se lee la primera hoja; la fila de encabezados es la que tiene "CUENTA CORRIENTE". Si hay una fila
+   "NO PAGAR o PAGAN LOS …", solo se revisa la grilla de arriba.
+3. "Verificar pagos". Se abre el navegador (iniciar sesión si lo pide), recorre las páginas de Mis cuentas y,
+   para cada cuenta del tributo que está en la planilla, entra a "Ver histórico de facturas" y mira la
+   **primera fila (la factura más reciente)**. Solo mira: nunca toca "Pagar factura" ni cambia nada.
+
+Resultado: una **copia** de la planilla en la misma carpeta, `<nombre> - pagos AAAA-MM-DD HHMM.xlsx`, con una
+columna **Pago** al final de la tabla (la planilla original no se modifica). Valores:
+
+| Pago | Color |
+|---|---|
+| `Pago en fecha 02/12/2026` (fecha de pago del sitio) | verde |
+| `Pago con atraso 21/10/2026` | amarillo |
+| `A vencer (vence 22/12/2026)` u otro estado, tal como lo muestra el sitio | rojo |
+| `No está en Mis cuentas` (no figura, o figura como otro tributo) | rojo |
+| `Error al revisar: …` / `Sin revisar (se detuvo antes)` | rojo |
+
+En **Tributos domiciliarios** y **Adicional mercantil** además se controla que la cuenta sea de ese
+tributo. Para eso se mira la última factura (los mismos conceptos que en "Descargar facturas"). Si es del
+otro, se agrega al final, en rojo y negrita, por ejemplo `· OJO: la factura es de Tributos domiciliarios`.
+Lo averiguado se recuerda, así la próxima vez no se vuelve a bajar la factura.
+
+Al terminar, la ventana ofrece abrirla; "Abrir última planilla con pagos" la vuelve a abrir. Si se corta
+(Detener, se cierra el navegador), igual se guarda lo revisado hasta ese momento. Si se vuelve a verificar
+una copia ya verificada, se reusa su columna "Pago".
+
 ## Problemas frecuentes
 
 - **Se quedó esperando después del login:** verificar que se haya completado el código del correo.
@@ -266,6 +438,7 @@ Si más adelante una cuenta quitada vuelve a la grilla de arriba, borrar sus lí
 
 ## Cuidado con los datos
 
-`perfil_navegador\` puede conservar la sesión iniciada, y `exploracion\`, `resultados\`,
-`facturas_descargadas\` y `Planillas\` contienen datos de propietarios y cuentas. No compartir
-esas carpetas.
+La sesión iniciada se guarda en
+`%LOCALAPPDATA%\Asistente de Tributos Intendencia Montevideo\perfil_navegador` (de cada usuario de
+Windows), y `exploracion\`, `resultados\`, `facturas_descargadas\` y `Planillas\` contienen datos de
+propietarios y cuentas. No compartir esas carpetas.
