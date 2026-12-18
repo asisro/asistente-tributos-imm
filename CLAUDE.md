@@ -245,6 +245,12 @@ Los mocks deben reflejar el HTML real; si el sitio cambia, actualizarlos con las
 - Git: repo privado https://github.com/asisro/asistente-tributos-imm. `main` tiene solo `dd52bc0` (versión inicial). Todo lo demás
   está en la rama `mejoras-tributos-y-actualizador` (`30aa4de` subido el 2026-12-16; `2b15b2d` Verificador de pagos + Mercantil, sin
   subir; sin PR ni merge a `main`).
+- **Versiones (desde 2026-12-18, pedido del usuario)**: `main` en GitHub ya tiene el merge del PR #1 (`c1cd37a` = contenido de
+  `2b15b2d`) y está tageado **`v1.0.0`**, con Release en GitHub y el actualizador adjunto (armado desde ese commit en un `git worktree`
+  aparte con un junction a `.venv`, para no tocar `dist`). Se versiona con semver y solo en cambios importantes, cuando el usuario lo
+  pida: mergear a `main`, `git tag -a vX.Y.Z` en `main`, push del tag, construir el actualizador desde ese commit y
+  `publicar_version.py vX.Y.Z "Versión X.Y.Z" notas.md "dist\Actualizar Asistente de Tributos.exe"` (no hay `gh`; usa las credenciales de
+  git). Nunca borrar releases viejos: el usuario quiere poder volver a cualquiera (bajando su actualizador).
 - **Rama `interfaz-barra-lateral`** (2026-12-18, sale de `2b15b2d`, sin subir): `gui_migf.py` rehecha como la "opción B" de las propuestas
   de interfaz (el usuario la pidió en rama aparte para poder deshacerla). Barra lateral oscura (tareas con Ctrl+1..4 e insignia roja
   de pendientes en Agregar; accesos a Planillas/facturas/registros), columna central con una vista por tarea (`self.vistas`,
