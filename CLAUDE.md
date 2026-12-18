@@ -242,7 +242,7 @@ Los mocks deben reflejar el HTML real; si el sitio cambia, actualizarlos con las
 
 ## Estado y pendientes (al 2026-12-10)
 
-- Git: repo privado https://github.com/asisro/asistente-tributos-imm. `main` tiene solo `dd52bc0` (versión inicial). Todo lo demás
+- Git: repo privado https://github.com/asisro/asistente-tributos-imm (renombrado el 2026-12-18). Al principio `main` tenía solo `dd52bc0`; todo lo demás
   está en la rama `mejoras-tributos-y-actualizador` (`30aa4de` subido el 2026-12-16; `2b15b2d` Verificador de pagos + Mercantil, sin
   subir; sin PR ni merge a `main`).
 - **Versiones (desde 2026-12-18, pedido del usuario)**: `main` en GitHub ya tiene el merge del PR #1 (`c1cd37a` = contenido de
