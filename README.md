@@ -47,6 +47,24 @@ Si una cuenta da error, el asistente lo anota y **sigue con la siguiente**: no h
   Por eso el asistente siempre pide confirmación antes.
 - La planilla original **nunca se modifica**: el verificador de pagos guarda una copia nueva.
 
+### Planillas de ejemplo
+
+En la carpeta [**ejemplos/**](ejemplos) hay una planilla vacía de cada tipo, con el formato y los nombres de
+columnas que espera el asistente:
+
+- [Ejemplo - Contribución inmobiliaria.xlsx](ejemplos/Ejemplo%20-%20Contribuci%C3%B3n%20inmobiliaria.xlsx)
+- [Ejemplo - Tributos domiciliarios.xlsx](ejemplos/Ejemplo%20-%20Tributos%20domiciliarios.xlsx)
+- [Ejemplo - Adicional mercantil.xlsx](ejemplos/Ejemplo%20-%20Adicional%20mercantil.xlsx)
+
+Lo importante:
+- Se usa **la primera hoja** del archivo. Los encabezados van en la fila 1 y no se les cambia el nombre:
+  **DIRECCIÓN**, **PADRÓN**, **CUENTA CORRIENTE** y **COMENTARIOS** son obligatorias.
+- Hay **dos grillas**: arriba, las cuentas que se manejan; abajo de la fila **"NO PAGAR o PAGAN LOS …"**, las
+  que no. Esa fila separadora tiene que estar, aunque no haya nada debajo.
+- Si es un apartamento o local, la dirección termina con la unidad ("Av. Ejemplo 1234 ap 501").
+
+Cada archivo trae una hoja **"Cómo completar"** que explica cada columna.
+
 ---
 
 ## Instalarlo o actualizarlo
