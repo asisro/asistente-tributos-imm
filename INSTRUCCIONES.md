@@ -19,7 +19,7 @@ Es la forma más simple de usar los tres programas: no requiere instalar Python 
    `Planillas`, o elegirlas en "Agregar cuentas" con "De la PC…" o "De Google Drive…" (queda recordada
    la de cada tipo; ver "Planillas desde Google Drive").
 3. Abrir `Asistente de Tributos Intendencia Montevideo.exe`. A la izquierda está la lista de tareas (se
-   cambia con un clic o con Ctrl+1 a Ctrl+4) y accesos a las carpetas Planillas, facturas y registros:
+   cambia con un clic o con Ctrl+1 a Ctrl+5) y accesos a las carpetas Planillas, facturas y registros:
    - **Descargar facturas**: elegir el tipo de cuenta (o dejar "(todos)") y "Descargar"; o escribir
      una o varias cuentas corrientes y "Descargar esas cuentas"; o abrir "Mis cuentas" para navegar a mano.
    - **Agregar cuentas**: elegir el tipo (Contribución inmobiliaria, Tributos domiciliarios o Adicional mercantil).
@@ -31,6 +31,8 @@ Es la forma más simple de usar los tres programas: no requiere instalar Python 
      la línea de comandos (`migf quitar eliminar todas`, ver abajo).
    - **Verificar pagos**: elegir el tributo y la planilla, y "Verificar pagos". Anota el estado de la
      última factura de cada cuenta en una columna "Pago" (ver "4. Verificar pagos").
+   - **Consultar deuda**: elegir una planilla o escribir cuentas, y "Consultar deuda". Marca las cuentas con
+     deuda de más de 50 días (ver "5. Consultar deuda").
 4. El inicio de sesión (ID Uruguay y código del correo) se hace en la ventana del navegador que se abre.
    Lo que va pasando se ve en el **Registro** (abajo; Ctrl+L lo muestra u oculta) y en la barra de estado
    (cuenta actual, avance y tiempo). **Detener** (o Esc) frena entre una cuenta y la siguiente.
@@ -437,6 +439,44 @@ Lo averiguado se recuerda, así la próxima vez no se vuelve a bajar la factura.
 Al terminar, la ventana ofrece abrirla; "Abrir última planilla con pagos" la vuelve a abrir. Si se corta
 (Detener, se cierra el navegador), igual se guarda lo revisado hasta ese momento. Si se vuelve a verificar
 una copia ya verificada, se reusa su columna "Pago".
+
+## 5. Consultar deuda
+
+Tarea **Consultar deuda** de la ventana (Ctrl+5), o por línea de comandos:
+`migf deuda planilla "RUTA\planilla.xlsx"` o `migf deuda cuentas 844562 660171 …`.
+
+Usa otra página de la Intendencia, **Consulta de Deuda Web** (https://mi.montevideo.gub.uy/app/consdeudaweb/).
+La consulta es por número de cuenta corriente, así que sirve para cualquier tributo.
+
+1. Elegir de dónde salen las cuentas:
+   - **De una planilla**: "De la PC…" o "De Google Drive…" (la de Drive se baja actualizada en cada uso). Se lee
+     la primera hoja, la columna **CUENTA CORRIENTE**; si hay una fila "NO PAGAR o PAGAN LOS …", solo la grilla de
+     arriba. Las cuentas repetidas se consultan una sola vez.
+   - **Escribir cuentas**: los números separados por espacio, coma o renglón.
+2. "Consultar deuda" (o F5). Se abre el navegador; si pide iniciar sesión (ID Uruguay), se hace ahí a mano.
+3. Para cada cuenta el asistente hace solo lo mismo que se haría a mano: en "Consentimiento Informado" marca **SI**
+   → Siguiente; en "Datos de la persona" marca **Titular**, escribe la cuenta en "N° de cuenta" → Siguiente; en
+   "Términos y condiciones" marca **SI** → Siguiente; lee la **Deuda por tributo** y vuelve a empezar con "Para
+   consultar otra cuenta presione aquí". **Solo consulta**: no cambia nada.
+
+**Deuda de más de 50 días**: una fila de "Deuda por tributo" cuya fecha **Desde** es de hace más de 50 días. Las
+filas marcadas "a vencer" no cuentan.
+
+Resultado:
+- Con planilla: una **copia** en la misma carpeta, `<nombre> - deuda AAAA-MM-DD HHMM.xlsx`, con una columna
+  **Deuda** al final y una hoja **Detalle deuda** con cada fila de deuda (desde, hasta, deuda, multas, recargos,
+  total, días). La planilla original no se modifica.
+- Con cuentas escritas: `resultados\Consulta de deuda AAAA-MM-DD HHMM.xlsx` (hojas "Resumen" y "Detalle deuda").
+
+| Deuda | Color |
+|---|---|
+| `Deuda de más de 50 días: $6,671.15 (desde 01/03/2026)` (suma de lo atrasado) | rojo, negrita |
+| `Deuda reciente (menos de 50 días o a vencer): $…` | amarillo |
+| `Sin deuda` | verde |
+| `No se pudo consultar: …` (cuenta inexistente, error del sitio) | gris |
+
+Si se corta (Detener, se cierra el navegador), igual se guarda lo consultado. Si el sitio cambia y algo falla,
+`migf deuda explorar <cuenta>` consulta una sola cuenta y guarda una captura de cada pantalla en `exploracion\`.
 
 ## Problemas frecuentes
 

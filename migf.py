@@ -9,6 +9,7 @@ Sin argumentos abre la ventana gr√°fica. Con argumentos corre un programa por l√
     migf quitar   <opciones>   igual que eliminar_cuentas_migf.py  (revisar, eliminar <cuenta>... | todas)
     migf drive    <opciones>   igual que drive_migf.py             (elegir [carpeta], bajar ID "NOMBRE")
     migf pagos    <tipo> "PLANILLA"  igual que verificar_pagos_migf.py (contribucion|tributos|mercantil)
+    migf deuda    planilla "PLANILLA" | cuentas N [N...]   igual que consultar_deuda_migf.py
     migf ayuda                 este mensaje
 
 Para ver las opciones de cada uno:  migf facturas ayuda | migf agregar ayuda | migf quitar ayuda
@@ -22,6 +23,7 @@ PROGRAMAS = {
     "quitar": "eliminar_cuentas_migf",
     "drive": "drive_migf",
     "pagos": "verificar_pagos_migf",
+    "deuda": "consultar_deuda_migf",
 }
 
 
