@@ -34,7 +34,7 @@ h.append(["Calle 1 ap 101", 11, "1001"])   # está
 h.append(["Calle 2 ap 102", 12, "1002"])   # registro: agregada, pero NO está en el sitio
 h.append(["Calle 3 ap 103", 13, "1003"])   # está, pero como Contribución
 h.append(["Calle 4 ap 104", 14, "1004"])   # nunca intentada, falta
-h.append(["Calle 5 ap 105", 15, "01005"])  # está (el sitio la muestra sin el cero)
+h.append(["Calle 5 ap 105", 15, "01005"])  # está (el sitio la muestra sin el cero); no está en el registro → queda agregada
 h.append(["NO PAGAR o PAGAN LOS INQUILINOS"])
 h.append(["Calle 9", 19, "1009"])
 libro.save(a.PLANILLA)
@@ -88,5 +88,5 @@ print("Pendientes para Cargar:", pendientes)
 ok = (resultado == {"1001": "está", "1002": "falta", "1003": "está pero como CONTRIBUCION INMOBILIARIA",
                     "1004": "falta", "01005": "está",
                     "1050": "en Mis cuentas pero no en la grilla de arriba de la planilla"}
-      and pendientes == ["1002", "1003", "1004", "01005"])
+      and pendientes == ["1002", "1003", "1004"])  # 01005 está en el sitio: verificar la anota agregada
 print("RESULTADO:", "OK" if ok else "FALLA")

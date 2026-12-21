@@ -337,7 +337,7 @@ def verificar(page):
     """Recorre TODAS las páginas de Mis cuentas y controla que cada cuenta a cargar de la planilla
     (grilla de arriba) figure ahí con el tipo correcto. Solo lee: no agrega ni quita nada.
     Las que el registro daba por agregadas y no aparecen se anotan "no figura", así "Cargar" las
-    vuelve a intentar."""
+    vuelve a intentar; las que están en el sitio y el registro no tenía se anotan "agregada"."""
     filas = [f for f in leer_planilla()[1] if f["estado"] == "cargar"]
     print(f">> {len(filas)} cuentas de la planilla a controlar ({TITULO}). Se recorre Mis cuentas página por página…")
 
@@ -380,11 +380,18 @@ def verificar(page):
                         "resultado": "en Mis cuentas pero no en la grilla de arriba de la planilla"})
     escribir_csv(VERIFICACION, detalle)
 
+    hoy = datetime.now().strftime("%d/%m/%Y")
     if no_figuran:
-        hoy = datetime.now().strftime("%d/%m/%Y")
         escribir_csv(REGISTRO, [{**f, "estado": "no figura",
                                  "nota": f"verificación {hoy}: no aparece en Mis cuentas; Cargar la vuelve a intentar"}
                                 for f in no_figuran], modo="a")
+    # Las que ya están en el sitio pero este registro no las tiene (p. ej. se cargaron desde otra PC o con otra
+    # versión del programa) se anotan "agregada", así esta PC no las cuenta como pendientes ni las vuelve a cargar.
+    encontradas = [f for f in filas
+                   if sin_ceros(f["cuenta"]) in del_tipo and estados.get(f["cuenta"]) != "agregada"]
+    if encontradas:
+        escribir_csv(REGISTRO, [{**f, "estado": "agregada", "nota": f"verificación {hoy}: ya figura en Mis cuentas"}
+                                for f in encontradas], modo="a")
     faltan = [d for d in detalle if d["resultado"] == "falta"]
     otro_tipo = [d for d in detalle if d["resultado"].startswith("está pero")]
     print()
@@ -401,6 +408,9 @@ def verificar(page):
     if sobrantes:
         print(f">> En Mis cuentas como {TIPO} pero no en la grilla de arriba de la planilla: {len(sobrantes)}: "
               + ", ".join(sobrantes[:30]) + (" …" if len(sobrantes) > 30 else ""))
+    if encontradas:
+        print(f">> {len(encontradas)} cuentas que ya están en Mis cuentas se anotaron como agregadas en el registro "
+              "de esta PC (ya no figuran como pendientes).")
     print(f">> Detalle en {VERIFICACION} (se abre con Excel). No se modificó nada en el sitio.")
 
 

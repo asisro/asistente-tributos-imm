@@ -15,7 +15,7 @@ Automatización con Python + Playwright de "Mi gestión de facturas" de la Inten
 | `agregar_cuentas_migf.py` | Agrega cuentas de Contribución Inmobiliaria o Tributos Domiciliarios leyendo su planilla | **Sí** |
 | `eliminar_cuentas_migf.py` | Quita cuentas de la grilla "NO PAGAR o PAGAN LOS PROP." | **Sí, irreversible** |
 | `verificar_pagos_migf.py` | Verificador de pagos: estado de la última factura de cada cuenta de una planilla → copia con columna "Pago" | No |
-| `gui_migf.py` | Ventana tkinter: corre los programas como subprocesos y muestra su salida | — |
+| `gui_migf.py` | Ventana tkinter (barra lateral en la rama `interfaz-barra-lateral`): corre los programas como subprocesos y muestra su salida | — |
 | `migf.py` | Punto de entrada del `.exe`: sin argumentos abre la ventana; `facturas`/`agregar`/`quitar` + opciones = línea de comandos | — |
 | `construir.bat` | Genera el `.exe` con PyInstaller en `dist\` y al final llama a `armar_actualizador.py` | — |
 | `actualizador_migf.py` / `armar_actualizador.py` | Actualizador de un solo archivo `dist\Actualizar Asistente de Tributos.exe` (ver "Empaquetado") | — |
@@ -37,7 +37,8 @@ Opciones de cada programa (detalle en `ayuda` e `INSTRUCCIONES.md`):
   - `verificar` (2026-12-14, pedido porque había "agregadas" de Tributos que el usuario no encontraba en el sitio): recorre Mis
     cuentas con `listar_cuentas(page, avisar)`, escribe `verificacion[_tributos].csv` (está / falta / está pero como otro tipo /
     en el sitio pero no en la planilla) y a las que faltan con registro "agregada" les agrega una línea `no figura` → Cargar las
-    reintenta. Solo lectura en el sitio. `ultimo_estado()`: vale la última línea del registro por cuenta (ignorando "omitida").
+    reintenta; desde 2026-12-18 también anota `agregada` ("ya figura en Mis cuentas") las que están en el sitio y el registro no
+    tenía (el exe no tenía el registro de Contribución, cargada con Python, y mostraba 252 pendientes). Solo lectura en el sitio. `ultimo_estado()`: vale la última línea del registro por cuenta (ignorando "omitida").
   - Causa probable de las falsas "agregada": el éxito se aceptaba con cualquier cartel de éxito visible. Desde 2026-12-14 exige
     "Cuenta registrada con éxito" **y** el número de cuenta visible; el error "ya está registrada" se anota como agregada.
     Cuenta 1752592 (Tributos) quedó "rechazada: ya está registrada" en el registro del exe.
@@ -241,8 +242,24 @@ Los mocks deben reflejar el HTML real; si el sitio cambia, actualizarlos con las
 
 ## Estado y pendientes (al 2026-12-10)
 
-- Git: repo privado https://github.com/asisro/asistente-tributos-imm. `main` tiene solo `dd52bc0` (versión inicial). Todo lo demás
-  está en la rama `mejoras-tributos-y-actualizador` (commit `30aa4de`, subido el 2026-12-16, sin PR ni merge a `main`).
+- Git: repo privado https://github.com/asisro/asistente-tributos-imm (renombrado el 2026-12-18). Al principio `main` tenía solo `dd52bc0`; todo lo demás
+  está en la rama `mejoras-tributos-y-actualizador` (`30aa4de` subido el 2026-12-16; `2b15b2d` Verificador de pagos + Mercantil, sin
+  subir; sin PR ni merge a `main`).
+- **Versiones (desde 2026-12-18, pedido del usuario)**: `main` en GitHub ya tiene el merge del PR #1 (`c1cd37a` = contenido de
+  `2b15b2d`) y está tageado **`v1.0.0`**, con Release en GitHub y el actualizador adjunto (armado desde ese commit en un `git worktree`
+  aparte con un junction a `.venv`, para no tocar `dist`). Se versiona con semver y solo en cambios importantes, cuando el usuario lo
+  pida: mergear a `main`, `git tag -a vX.Y.Z` en `main`, push del tag, construir el actualizador desde ese commit y
+  `publicar_version.py vX.Y.Z "Versión X.Y.Z" notas.md "dist\Actualizar Asistente de Tributos.exe"` (no hay `gh`; usa las credenciales de
+  git). Nunca borrar releases viejos: el usuario quiere poder volver a cualquiera (bajando su actualizador).
+- **Rama `interfaz-barra-lateral`** (2026-12-18, sale de `2b15b2d`, sin subir): `gui_migf.py` rehecha como la "opción B" de las propuestas
+  de interfaz (el usuario la pidió en rama aparte para poder deshacerla). Barra lateral oscura (tareas con Ctrl+1..4 e insignia roja
+  de pendientes en Agregar; accesos a Planillas/facturas/registros), columna central con una vista por tarea (`self.vistas`,
+  `mostrar_vista`, config `vista`), registro abajo en un PanedWindow (Ctrl+L), barra de estado con avance determinado (`== i/N`,
+  `(faltan N)`), tiempo y Detener (Esc); F5 = acción principal. Columna derecha: última actividad (config `actividad`), archivos
+  recientes y atajos. Agregar muestra tarjetas (filas/agregadas/pendientes/omitidas) y la tabla de pendientes con
+  `resumen_planilla(clave)` (guarda/restaura los globales de agregar; cache por mtime). Se conservan los atributos que usan las pruebas
+  (`tipo_alta`, `etiqueta_planilla`, `drive_de`, `correr`, `cuenta_descarga`, `estado`, `registro`, `botones`, `etiqueta_salida`…).
+  Para volver atrás: `git checkout mejoras-tributos-y-actualizador` y regenerar el exe.
   Autor configurado en el repo: `asisro <asisro@users.noreply.github.com>`. No subir sin que el usuario lo pida.
 - Pestañas en blanco del visor del PDF (2026-12-11): cerrarlas después no funcionó en el sitio real, así que `guardar_factura`
   neutraliza antes del clic el `onclick="this.form.target = '_blank'"` del botón (lo pone en `_self`): el PDF se intercepta y se
