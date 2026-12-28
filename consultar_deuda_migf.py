@@ -10,7 +10,10 @@ Consultar deuda: para cada cuenta corriente consulta "Consulta de Deuda Web" de 
 - Planilla: se lee la primera hoja; la fila de encabezados es la que tiene "CUENTA CORRIENTE". Si hay una fila
   "NO PAGAR o PAGAN LOS ..." solo se consulta la grilla de arriba. Sirve cualquier tributo: la consulta es por
   número de cuenta. Resultado: una COPIA "<nombre> - deuda AAAA-MM-DD HHMM.xlsx" en la misma carpeta, con una
-  columna "Deuda" al final y una hoja "Detalle deuda" (la planilla original no se modifica).
+  columna "¿Pagó? / deuda" (si la planilla no la tiene, una columna "Deuda" al final) y una hoja "Detalle deuda"
+  (la planilla original no se modifica). Si hay columna "Fecha de control", se anota la fecha de la consulta, y en
+  "Observación" los casos especiales (deuda vencida sin fecha, motivo de error), sin borrar lo que había.
+- Texto: "Sin deuda" o "$importe desde dd/mm/aaaa (N días)" (suma de lo vencido; lo "a vencer" no cuenta).
 - Cuentas escritas a mano: resultado en resultados\\Consulta de deuda AAAA-MM-DD HHMM.xlsx.
 - Por cada cuenta se recorre el asistente del sitio: Consentimiento informado (SI) -> Datos de la persona
   (Titular + número de cuenta) -> Términos y condiciones (SI) -> Datos de la cuenta (deuda por tributo).
@@ -359,15 +362,31 @@ def interpretar(cuenta, datos, hoy=None):
                 "dias": dias, "atrasada": bool(dias is not None and dias > DIAS and not a_vencer),
                 "calculado": datos.get("calculado", ""),
             })
-    atrasadas = [f for f in detalle if f["atrasada"]]
-    if atrasadas:
-        total = sum(importe(f["total"]) or 0 for f in atrasadas)
-        desde = min((f for f in atrasadas if fecha(f["desde"])), key=lambda f: fecha(f["desde"]))["desde"]
-        return f"Deuda de más de {DIAS} días: ${total:,.2f} (desde {desde})", "atrasada", detalle
-    if detalle:
-        total = sum(importe(f["total"]) or 0 for f in detalle)
-        return f"Deuda reciente (menos de {DIAS} días o a vencer): ${total:,.2f}", "reciente", detalle
-    return "Sin deuda", "sin deuda", detalle
+    # Texto pedido por el usuario: "Sin deuda" o "$importe desde dd/mm/aaaa (N días)". Cuenta toda la deuda que
+    # no está "a vencer"; el color dice si pasa de DIAS días (atrasada) o no (reciente).
+    vencidas = [f for f in detalle if not re.search(r"(a|por) vencer", normalizar(f["estado"]))]
+    if not vencidas:
+        return "Sin deuda", "sin deuda", detalle
+    total = sum(importe(f["total"]) or 0 for f in vencidas)
+    con_fecha = [f for f in vencidas if fecha(f["desde"])]
+    if not con_fecha:
+        # Pasa en el sitio real (cuenta 5159798): VENCIDA con Desde y Hasta vacíos. Se aclara en observacion().
+        return f"${total:,.2f}", "reciente", detalle
+    primera = min(con_fecha, key=lambda f: fecha(f["desde"]))
+    clase = "atrasada" if any(f["atrasada"] for f in vencidas) else "reciente"
+    return f"${total:,.2f} desde {primera['desde']} ({primera['dias']} días)", clase, detalle
+
+
+def observacion(resultado):
+    """Comentario para los casos especiales (va a la columna "Observación" de la planilla, si la tiene)."""
+    resumen, clase, detalle = resultado
+    if clase == "error":
+        return re.sub(r"^No se pudo consultar:\s*", "", resumen)
+    notas = []
+    vencidas = [f for f in detalle if not re.search(r"(a|por) vencer", normalizar(f["estado"]))]
+    if vencidas and not any(fecha(f["desde"]) for f in vencidas):
+        notas.append("Deuda vencida sin fecha en el sitio (no se sabe desde cuándo)")
+    return ". ".join(notas)
 
 
 def consultar(page, cuentas, resultados=None):
@@ -399,7 +418,8 @@ def consultar(page, cuentas, resultados=None):
                 if navegador_cerrado(e2):
                     raise
         resumen, clase, _ = resultados[cuenta]
-        print(f"   {'ERROR' if clase == 'error' else 'OK'} {cuenta}: {resumen}")
+        nota = observacion(resultados[cuenta]) if clase != "error" else ""
+        print(f"   {'ERROR' if clase == 'error' else 'OK'} {cuenta}: {resumen}" + (f" · {nota}" if nota else ""))
         if seguidas >= d.MAX_FALLOS_SEGUIDOS:
             print(f">> {seguidas} errores seguidos: se detiene (¿venció la sesión o cambió el sitio?).")
             break
@@ -443,8 +463,19 @@ def hoja_detalle(libro, resultados, cuentas_orden):
     h.freeze_panes = "A2"
 
 
+def columna_con_titulo(hoja, encabezado, patron):
+    for celda in hoja[encabezado]:
+        if re.search(patron, normalizar(str(celda.value or ""))):
+            return celda.column
+    return None
+
+
 def columna_deuda(hoja, encabezado):
-    """La columna que agregó una corrida anterior (marcada con un comentario) o una nueva al final."""
+    """La columna "¿Pagó? / deuda" si la planilla la tiene; si no, la que agregó una corrida anterior (marcada con
+    un comentario) o una nueva al final."""
+    propia = columna_con_titulo(hoja, encabezado, r"pago.*deuda|deuda.*pago")
+    if propia:
+        return propia
     ultima = 0
     for celda in hoja[encabezado]:
         if celda.comment and celda.comment.text.startswith(MARCA):
@@ -466,17 +497,32 @@ def contar(resultados):
     for _, clase, _ in resultados.values():
         conteo[clase] = conteo.get(clase, 0) + 1
     print()
-    print(f">> Con deuda de más de {DIAS} días: {conteo.get('atrasada', 0)}   Deuda más nueva: "
+    print(f">> Con deuda de más de {DIAS} días: {conteo.get('atrasada', 0)}   Deuda de menos de {DIAS} días: "
           f"{conteo.get('reciente', 0)}   Sin deuda: {conteo.get('sin deuda', 0)}   "
           f"No se pudo consultar: {conteo.get('error', 0)}")
 
 
 def guardar_planilla(ruta, libro, hoja, encabezado, cuentas, resultados):
     columna = columna_deuda(hoja, encabezado)
+    col_fecha = columna_con_titulo(hoja, encabezado, r"^fecha de control")
+    col_obs = columna_con_titulo(hoja, encabezado, r"^observacion")
     for fila, cuenta in cuentas.items():
-        resumen, clase, _ = resultados.get(sin_ceros(cuenta), ("Sin consultar (se detuvo antes)", "error", []))
+        resultado = resultados.get(sin_ceros(cuenta), ("Sin consultar (se detuvo antes)", "error", []))
+        resumen, clase, _ = resultado
+        nota = observacion(resultado)
+        if col_obs and nota and resultado[0].startswith("No se pudo consultar"):
+            resumen = "No se pudo consultar"  # el motivo va a Observación
+        if col_obs and nota:
+            obs = hoja.cell(row=fila, column=col_obs)
+            previa = str(obs.value or "").strip()
+            obs.value = nota if not previa else (previa if nota in previa else f"{previa} · {nota}")
+        elif not col_obs and nota and clase != "error":
+            resumen = f"{resumen} ({nota})"
         celda = hoja.cell(row=fila, column=columna, value=resumen)
-        izquierda = hoja.cell(row=fila, column=columna - 1)
+        if col_fecha and sin_ceros(cuenta) in resultados and clase != "error":
+            hoja.cell(row=fila, column=col_fecha, value=datetime.now().replace(
+                hour=0, minute=0, second=0, microsecond=0)).number_format = "dd/mm/yyyy"
+        izquierda = hoja.cell(row=fila, column=max(columna - 1, 1))
         celda.border, celda.alignment = copy(izquierda.border), copy(izquierda.alignment)
         celda.font = Font(name=izquierda.font.name, size=izquierda.font.size, bold=clase == "atrasada",
                           color="9C0006" if clase == "atrasada" else None)
@@ -489,7 +535,7 @@ def guardar_planilla(ruta, libro, hoja, encabezado, cuentas, resultados):
     destino = ruta.with_name(f"{base} - deuda {datetime.now():%Y-%m-%d %H%M}{ruta.suffix}")
     libro.save(destino)
     contar(resultados)
-    print(f">> Planilla con la columna \"{COLUMNA}\" y la hoja \"Detalle deuda\": {destino}")
+    print(f">> Planilla con la columna \"{hoja.cell(row=encabezado, column=columna).value}\" y la hoja \"Detalle deuda\": {destino}")
     print("@@DEUDA " + json.dumps({"ruta": str(destino)}, ensure_ascii=False))
     return destino
 
@@ -498,7 +544,7 @@ def guardar_cuentas(cuentas, resultados):
     libro = openpyxl.Workbook()
     h = libro.active
     h.title = "Resumen"
-    h.append(["Cuenta corriente", "Tipo de cuenta", "Descripción", COLUMNA])
+    h.append(["Cuenta corriente", "Tipo de cuenta", "Descripción", COLUMNA, "Observación"])
     for c in h[1]:
         c.font = Font(bold=True)
         c.fill = PatternFill("solid", fgColor="D9E1F2")
@@ -507,11 +553,12 @@ def guardar_cuentas(cuentas, resultados):
             continue
         resumen, clase, detalle = resultados[cuenta]
         primera = detalle[0] if detalle else {}
-        h.append([cuenta, primera.get("tipo", ""), primera.get("descripcion", ""), resumen])
+        nota = observacion(resultados[cuenta]) if clase != "error" else ""
+        h.append([cuenta, primera.get("tipo", ""), primera.get("descripcion", ""), resumen, nota])
         celda = h.cell(row=h.max_row, column=4)
         celda.fill = PatternFill("solid", fgColor=COLORES[clase])
         celda.font = Font(bold=clase == "atrasada", color="9C0006" if clase == "atrasada" else None)
-    for letra, ancho in zip("ABCD", (16, 24, 60, 48)):
+    for letra, ancho in zip("ABCDE", (16, 24, 60, 48, 48)):
         h.column_dimensions[letra].width = ancho
     for fila in h.iter_rows(min_row=2):
         fila[2].alignment = Alignment(wrap_text=True, vertical="top")

@@ -6,8 +6,8 @@ Tres programas para "Mi gestión de facturas" de la Intendencia de Montevideo
 | Programa | Para qué sirve | ¿Modifica algo en la Intendencia? |
 |---|---|---|
 | `descargar_facturas_migf.py` | Descarga en PDF la factura más reciente de cada cuenta | No |
-| `agregar_cuentas_migf.py` | Agrega cuentas de Contribución Inmobiliaria, Tributos Domiciliarios o Adicional Mercantil desde su planilla | **Sí** |
-| `eliminar_cuentas_migf.py` | Quita las cuentas de la grilla "NO PAGAR o PAGAN LOS PROP." | **Sí** |
+| `agregar_cuentas_migf.py` | Agrega cuentas de Contribución Inmobiliaria, Tributos Domiciliarios, Adicional Mercantil o Saneamiento desde su planilla | **Sí** |
+| `eliminar_cuentas_migf.py` | Quita las cuentas de la grilla "NO PAGAR o PAGAN LOS ..." de la planilla de cada tipo | **Sí** |
 
 ## Versión con ventana: "Asistente de Tributos Intendencia Montevideo"
 
@@ -15,19 +15,20 @@ Es la forma más simple de usar los tres programas: no requiere instalar Python 
 
 1. Copiar la carpeta completa `Asistente de Tributos Intendencia Montevideo` a la computadora
    (sirve cualquier Windows 10/11; usa el Microsoft Edge que ya trae).
-2. Poner las planillas (`Copia de Contribución.xlsx`, `Tributos domiciliarios.xlsx`, `Adicional Mercantil.xlsx`) en la subcarpeta
+2. Poner las planillas (`Copia de Contribución.xlsx`, `Tributos domiciliarios.xlsx`, `Adicional Mercantil.xlsx`, `Saneamiento.xlsx`) en la subcarpeta
    `Planillas`, o elegirlas en "Agregar cuentas" con "De la PC…" o "De Google Drive…" (queda recordada
    la de cada tipo; ver "Planillas desde Google Drive").
 3. Abrir `Asistente de Tributos Intendencia Montevideo.exe`. A la izquierda está la lista de tareas (se
    cambia con un clic o con Ctrl+1 a Ctrl+5) y accesos a las carpetas Planillas, facturas y registros:
    - **Descargar facturas**: elegir el tipo de cuenta (o dejar "(todos)") y "Descargar"; o escribir
      una o varias cuentas corrientes y "Descargar esas cuentas"; o abrir "Mis cuentas" para navegar a mano.
-   - **Agregar cuentas**: elegir el tipo (Contribución inmobiliaria, Tributos domiciliarios o Adicional mercantil).
+   - **Agregar cuentas**: elegir el tipo (Contribución inmobiliaria, Tributos domiciliarios, Adicional mercantil o
+     Saneamiento).
      Se ven los números de la planilla (filas, ya agregadas, pendientes, omitidas) y la lista de pendientes;
      el número rojo junto a "Agregar cuentas" son las pendientes. "Revisar planilla", luego "Probar con" una
      cantidad chica y después "Cargar las N pendientes".
-   - **Quitar una cuenta**: escribir la cuenta corriente y "Quitar cuenta…". Solo quita cuentas de la
-     grilla "NO PAGAR o PAGAN LOS PROP." y pide confirmación. Para quitar varias a la vez se usa
+   - **Quitar una cuenta**: elegir el tipo, escribir la cuenta corriente y "Quitar cuenta…". Solo quita cuentas
+     de la grilla "NO PAGAR o PAGAN LOS ..." de la planilla de ese tipo y pide confirmación. Para quitar varias a la vez se usa
      la línea de comandos (`migf quitar eliminar todas`, ver abajo).
    - **Verificar pagos**: elegir el tributo y la planilla, y "Verificar pagos". Anota el estado de la
      última factura de cada cuenta en una columna "Pago" (ver "4. Verificar pagos").
@@ -148,6 +149,7 @@ Recorre todas las páginas de "Mis cuentas" y baja la factura más reciente de c
 ```powershell
 .\.venv\Scripts\python.exe descargar_facturas_migf.py descargar "TRIBUTOS DOMICILIARIOS"
 .\.venv\Scripts\python.exe descargar_facturas_migf.py descargar "CONTRIBUCION INMOBILIARIA"
+.\.venv\Scripts\python.exe descargar_facturas_migf.py descargar "SANEAMIENTO"
 .\.venv\Scripts\python.exe descargar_facturas_migf.py descargar "ADICIONAL MERCANTIL"
 ```
 
@@ -218,15 +220,21 @@ Al terminar muestra cuántos se bajaron, cuántos se saltearon y cuántos se ree
 Si una cuenta falla, sigue con las demás y al final lista las que quedaron sin descargar. Con
 3 fallos seguidos se detiene.
 
-## 2. Agregar cuentas (Contribución Inmobiliaria, Tributos Domiciliarios o Adicional Mercantil)
+## 2. Agregar cuentas (Contribución Inmobiliaria, Tributos Domiciliarios, Adicional Mercantil o Saneamiento)
 
-Sirve para tres tipos de cuenta, cada uno con su planilla:
+Sirve para cuatro tipos de cuenta, cada uno con su planilla:
 
 | Tipo | Planilla | Se indica con |
 |---|---|---|
 | Contribución inmobiliaria | `Planillas\Copia de Contribución.xlsx` | nada (es el tipo por defecto) |
 | Tributos domiciliarios | `Planillas\Tributos domiciliarios.xlsx` | `tributos` antes de la opción |
 | Adicional mercantil | `Planillas\Adicional Mercantil.xlsx` | `mercantil` antes de la opción |
+| Saneamiento | `Planillas\Saneamiento.xlsx` | `saneamiento` antes de la opción |
+
+**Saneamiento**: en el sitio se elige "Tarifa de saneamiento". La planilla tiene el mismo formato que la de
+Tributos (fila "PAGAMOS NOSOTROS" arriba y "NO PAGAR o PAGAN LOS INQUILINOS" abajo); solo se carga lo de
+arriba. Las filas sin cuenta corriente (por ejemplo, varias direcciones que comparten una cuenta en celdas
+combinadas) se omiten: la cuenta se carga una vez, desde la primera fila. Registros con `_saneamiento`.
 
 **Adicional mercantil**: el sitio no tiene ese tipo, así que estas cuentas se agregan como
 "Tributos domiciliarios". Igual se manejan aparte: tienen su propia planilla y sus propios
@@ -378,15 +386,18 @@ primero "Verificar en Mis cuentas": deja el registro de esa PC al día.
 
 ## 3. Quitar las cuentas que no se pagan
 
-Toma las cuentas de la grilla **"NO PAGAR o PAGAN LOS PROP."** de la primera hoja. Nunca quita
-una cuenta que no esté en esa grilla, y solo la quita si coinciden cuenta corriente y padrón.
+Toma las cuentas de la grilla **"NO PAGAR o PAGAN LOS ..."** de la primera hoja (en Contribución "PROP.", en
+Saneamiento "INQUILINOS"). Nunca quita una cuenta que no esté en esa grilla, y solo la quita si coinciden
+cuenta corriente y padrón. El tipo va primero (si no se indica, Contribución):
+`eliminar_cuentas_migf.py saneamiento revisar`, `eliminar_cuentas_migf.py saneamiento eliminar 2753259`.
 
 ```powershell
 .\.venv\Scripts\python.exe eliminar_cuentas_migf.py revisar
 ```
 
 No abre el navegador. Genera `resultados\vista_previa_eliminar.csv` con lo que se quitaría y las
-filas que no se pueden identificar (sin cuenta corriente o sin padrón).
+filas que no se pueden identificar (sin cuenta corriente o sin padrón). Para los otros tipos,
+`vista_previa_eliminar_<tipo>.csv`.
 
 ```powershell
 .\.venv\Scripts\python.exe eliminar_cuentas_migf.py eliminar 242607
@@ -410,9 +421,9 @@ Si más adelante una cuenta quitada vuelve a la grilla de arriba, borrar sus lí
 
 ## 4. Verificar pagos
 
-Tarea **Verificar pagos** de la ventana (o `migf pagos contribucion|tributos|mercantil "RUTA\planilla.xlsx"`).
+Tarea **Verificar pagos** de la ventana (o `migf pagos contribucion|tributos|mercantil|saneamiento "RUTA\planilla.xlsx"`).
 
-1. Elegir el tributo (Contribución inmobiliaria, Tributos domiciliarios o Adicional mercantil).
+1. Elegir el tributo (Contribución inmobiliaria, Tributos domiciliarios, Adicional mercantil o Saneamiento).
 2. Elegir la planilla de Excel con "Elegir planilla…" (si no se elige, usa la de "Agregar cuentas").
    Se lee la primera hoja; la fila de encabezados es la que tiene "CUENTA CORRIENTE". Si hay una fila
    "NO PAGAR o PAGAN LOS …", solo se revisa la grilla de arriba.
@@ -459,20 +470,25 @@ La consulta es por número de cuenta corriente, así que sirve para cualquier tr
    "Términos y condiciones" marca **SI** → Siguiente; lee la **Deuda por tributo** y vuelve a empezar con "Para
    consultar otra cuenta presione aquí". **Solo consulta**: no cambia nada.
 
-**Deuda de más de 50 días**: una fila de "Deuda por tributo" cuya fecha **Desde** es de hace más de 50 días. Las
-filas marcadas "a vencer" no cuentan.
+En la planilla se escribe **"Sin deuda"** o el **importe, desde cuándo y los días** entre paréntesis, por ejemplo
+`$6,671.15 desde 01/03/2026 (295 días)`: es la suma de todo lo vencido de "Deuda por tributo", desde la fecha
+**Desde** más vieja. Las filas marcadas "a vencer" no cuentan.
 
 Resultado:
-- Con planilla: una **copia** en la misma carpeta, `<nombre> - deuda AAAA-MM-DD HHMM.xlsx`, con una columna
-  **Deuda** al final y una hoja **Detalle deuda** con cada fila de deuda (desde, hasta, deuda, multas, recargos,
-  total, días). La planilla original no se modifica.
+- Con planilla: una **copia** en la misma carpeta, `<nombre> - deuda AAAA-MM-DD HHMM.xlsx`. Se completa la columna
+  **¿Pagó? / deuda** si la planilla la tiene (si no, se agrega una columna **Deuda** al final) y, si hay columna
+  **Fecha de control**, la fecha de la consulta. Los casos especiales se anotan en **Observación** (sin borrar lo
+  que ya decía): deuda vencida que el sitio muestra sin fecha, o el motivo cuando una cuenta no se pudo consultar. También una hoja **Detalle deuda** con cada fila de deuda (desde,
+  hasta, deuda, multas, recargos, total, días). La planilla original no se modifica. Si es de Google Drive, la copia
+  queda en `Planillas\Google Drive\` (en Drive no se cambia nada).
 - Con cuentas escritas: `resultados\Consulta de deuda AAAA-MM-DD HHMM.xlsx` (hojas "Resumen" y "Detalle deuda").
 
-| Deuda | Color |
+| Texto | Color |
 |---|---|
-| `Deuda de más de 50 días: $6,671.15 (desde 01/03/2026)` (suma de lo atrasado) | rojo, negrita |
-| `Deuda reciente (menos de 50 días o a vencer): $…` | amarillo |
+| `$6,671.15 desde 01/03/2026 (295 días)`: la deuda más vieja tiene más de 50 días | rojo, negrita |
+| `$1,200.00 desde 01/12/2026 (20 días)`: deuda de menos de 50 días | amarillo |
 | `Sin deuda` | verde |
+| `$50.00` (Observación: deuda vencida sin fecha en el sitio) | amarillo |
 | `No se pudo consultar: …` (cuenta inexistente, error del sitio) | gris |
 
 Si se corta (Detener, se cierra el navegador), igual se guarda lo consultado. Si el sitio cambia y algo falla,

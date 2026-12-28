@@ -2,7 +2,8 @@
 """
 Agrega a "Mi gestión de facturas" las cuentas de una planilla: de Contribución Inmobiliaria
 (por defecto), de Tributos Domiciliarios (anteponiendo "tributos") o de Adicional Mercantil
-(anteponiendo "mercantil"; en el sitio se agrega como Tributos domiciliarios).
+(anteponiendo "mercantil"; en el sitio se agrega como Tributos domiciliarios) o de Saneamiento
+(anteponiendo "saneamiento"; en el sitio, "Tarifa de saneamiento").
 
 Instalación (una sola vez, además de lo que pide descargar_facturas_migf.py):
     pip install openpyxl
@@ -71,6 +72,19 @@ TIPOS = {
         "vista_previa": RESULTADOS / "vista_previa_mercantil.csv",
         "registro": RESULTADOS / "cuentas_agregadas_mercantil.csv",
         "verificacion": RESULTADOS / "verificacion_mercantil.csv",
+        "unidad_obligatoria": False,
+    },
+    # Saneamiento (2026-12-28): en el desplegable del sitio es "Tarifa de saneamiento". Planilla con el mismo
+    # formato que Tributos ("PAGAMOS NOSOTROS" arriba, "NO PAGAR o PAGAN LOS INQUILINOS" abajo).
+    "saneamiento": {
+        "nombre": "Tarifa de saneamiento",
+        "buscar": "saneamiento",  # en Mis cuentas: no se sabe si dice "TARIFA DE SANEAMIENTO" o "SANEAMIENTO"
+        "titulo": "Saneamiento",
+        "variable": "MIGF_PLANILLA_SANEAMIENTO",
+        "planilla": Path(os.environ.get("MIGF_PLANILLA_SANEAMIENTO") or BASE / "Planillas" / "Saneamiento.xlsx"),
+        "vista_previa": RESULTADOS / "vista_previa_saneamiento.csv",
+        "registro": RESULTADOS / "cuentas_agregadas_saneamiento.csv",
+        "verificacion": RESULTADOS / "verificacion_saneamiento.csv",
         "unidad_obligatoria": False,
     },
 }
@@ -351,7 +365,7 @@ def verificar(page):
         print(">> Detenido a pedido antes de terminar de leer Mis cuentas: no se anotó nada.")
         return
     print(f">> Mis cuentas: {len(sitio)} cuentas en {max((p for p, _, _ in sitio), default=0)} páginas.")
-    tipo_buscado = normalizar(TIPO)
+    tipo_buscado = normalizar(TIPOS[TIPO_CLAVE].get("buscar", TIPO))
     todas = {sin_ceros(c): t for _, c, t in sitio}
     del_tipo = {c for c, t in todas.items() if tipo_buscado in normalizar(t)}
     estados = ultimo_estado()
@@ -422,6 +436,7 @@ Tipo de cuenta (opcional, va primero):
   tributos        Tributos domiciliarios. Planilla: Planillas/Tributos domiciliarios.xlsx
   mercantil       Adicional mercantil (en el sitio se agrega como "Tributos domiciliarios").
                   Planilla: Planillas/Adicional Mercantil.xlsx
+  saneamiento     Saneamiento (en el sitio, "Tarifa de saneamiento"). Planilla: Planillas/Saneamiento.xlsx
 
 Opciones:
   revisar         Sin abrir el navegador: muestra qué se cargaría y qué se omite (vista previa).
@@ -430,13 +445,14 @@ Opciones:
   cargar todas    Carga todas las cuentas pendientes.
   verificar       Recorre Mis cuentas y controla que las cuentas de la planilla estén ahí con ese
                   tipo. Solo lee. Las que el registro daba por agregadas y no están quedan
-                  pendientes para volver a cargarlas. Detalle en resultados/verificacion[_tributos|_mercantil].csv.
+                  pendientes para volver a cargarlas. Detalle en resultados/verificacion[_tributos|_mercantil|_saneamiento].csv.
   ayuda           Muestra este mensaje.
 
 Si una fila falla, se anota la causa y se sigue con la siguiente. Lo ya agregado no se repite.
 Resultados en resultados/cuentas_agregadas.csv (Contribución),
-resultados/cuentas_agregadas_tributos.csv (Tributos domiciliarios) y
-resultados/cuentas_agregadas_mercantil.csv (Adicional mercantil).
+resultados/cuentas_agregadas_tributos.csv (Tributos domiciliarios),
+resultados/cuentas_agregadas_mercantil.csv (Adicional mercantil) y
+resultados/cuentas_agregadas_saneamiento.csv (Saneamiento).
 
 Ejemplos:
   python agregar_cuentas_migf.py revisar
@@ -445,6 +461,7 @@ Ejemplos:
   python agregar_cuentas_migf.py tributos cargar todas
   python agregar_cuentas_migf.py tributos verificar
   python agregar_cuentas_migf.py mercantil cargar todas
+  python agregar_cuentas_migf.py saneamiento revisar
 """
 
 

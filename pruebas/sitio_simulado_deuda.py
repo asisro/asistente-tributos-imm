@@ -58,6 +58,9 @@ CUENTAS = {
              + tabla("A VENCER", [fila(f(5), f(-55), "$300.00", "$0.00", "$0.00", "$300.00")])),
     "1004": ("TRIBUTOS DOMICILIARIOS", "CALLE FICTICIA 4 PADRON 14",
              tabla("A VENCER", [fila(f(200), f(-30), "$50.00", "$0.00", "$0.00", "$50.00")])),
+    # Como la real 5159798: VENCIDA sin fechas Desde/Hasta.
+    "1005": ("TRIBUTOS DOMICILIARIOS", "CALLE FICTICIA 5 PADRON 15",
+             tabla("VENCIDA", [fila("", "", "$50.00", "$0.00", "$0.00", "$50.00")])),
 }
 
 ASISTENTE = """<!doctype html><html><head><meta charset="utf-8"><title>Consulta de Deuda Web</title>
@@ -162,6 +165,21 @@ for fila_ in [["Av Ejemplo 2487 ap 103", "87577", "844562"],   # fila 3: más de
     h.append(fila_)
 libro.save(planilla)
 
+# Formato de la planilla real "Tributos a revisar si esta pagando inquilino": encabezado en la fila 1, columnas
+# "Fecha de control" y "¿Pagó? / deuda" ya existentes (se completan ahí, sin agregar otra), y más pestañas.
+planilla2 = tmp / "Tributos a revisar.xlsx"
+libro = openpyxl.Workbook()
+h = libro.active
+h.title = "A controlar"
+h.append(["Dirección (tributos)", "Cuenta corriente", "Padrón", "Dirección (control de pagos)",
+          "Comentario de la planilla de tributos", "Observación", "Fecha de control", "¿Pagó? / deuda", "Fila en tributos"])
+h.append(["Av Ejemplo 2487 ap 103", "844562", "87577", "AV EJEMPLO 2487/103", None, None, None, None, 172])
+h.append(["Calle Ficticia 2", "1002", "12", "CALLE FICTICIA 2", "comentario", None, None, None, 173])
+h.append(["Calle Ficticia 1", "1001", "11", "CALLE FICTICIA 1", None, None, None, None, 174])
+h.append(["Calle Ficticia 9", "9999", "19", "CALLE FICTICIA 9", None, "nota previa", None, None, 175])
+libro.create_sheet("Ya paga el inquilino").append(["Cuenta corriente", "7777"])
+libro.save(planilla2)
+
 s = ThreadingHTTPServer(("127.0.0.1", 0), H)
 threading.Thread(target=s.serve_forever, daemon=True).start()
 cd.URL = f"http://127.0.0.1:{s.server_port}/asistente"
@@ -184,9 +202,13 @@ with sync_playwright() as p:
     control(pedidas == ["844562", "1001", "1002", "1003", "1004", "9999"], f"cuentas a consultar {pedidas}")
     res = cd.consultar(page, pedidas)
     salida = cd.guardar_planilla(planilla, libro_, hoja, enc, cuentas, res)
+    libro2, hoja2, enc2, cuentas2 = cd.leer_planilla(planilla2)
+    control(list(cuentas2.values()) == ["844562", "1002", "1001", "9999"], f"planilla real: cuentas {cuentas2}")
+    salida3 = cd.guardar_planilla(planilla2, libro2, hoja2, enc2, cuentas2,
+                                  {c: res[c] for c in ("844562", "1002", "1001", "9999")})
     # Segunda vuelta con cuentas a mano (también prueba que "aquí" vuelve al principio varias veces)
-    res2 = cd.consultar(page, ["1002", "844562"])
-    salida2 = cd.guardar_cuentas(["1002", "844562"], res2)
+    res2 = cd.consultar(page, ["1002", "844562", "1005"])
+    salida2 = cd.guardar_cuentas(["1002", "844562", "1005"], res2)
     b.close()
 
 # Corrida completa como la hace la ventana: proceso aparte por migf.py, navegador con perfil propio (temporal).
@@ -199,7 +221,7 @@ proc = subprocess.run([sys.executable, str(proyecto / "migf.py"), "deuda", "cuen
 marca = [l for l in proc.stdout.splitlines() if l.startswith("@@DEUDA ")]
 import json as _json  # noqa: E402
 ruta_cli = Path(_json.loads(marca[-1][8:])["ruta"]) if marca else None
-control(proc.returncode == 0 and ruta_cli and ruta_cli.exists() and "OK 844562: Deuda de más de 50" in proc.stdout,
+control(proc.returncode == 0 and ruta_cli and ruta_cli.exists() and "OK 844562: $6,671.15 desde" in proc.stdout,
         f"migf.py deuda cuentas (código {proc.returncode}) -> {ruta_cli}")
 if ruta_cli and ruta_cli.exists() and ruta_cli.parent == proyecto / "resultados":
     ruta_cli.unlink()  # no dejar archivos de prueba en resultados del proyecto
@@ -209,19 +231,22 @@ s.shutdown()
 
 clases = {c: r[1] for c, r in res.items()}
 control(clases == {"844562": "atrasada", "1001": "reciente", "1002": "sin deuda", "1003": "atrasada",
-                   "1004": "reciente", "9999": "error"}, f"clases {clases}")
-control(res["844562"][0].startswith("Deuda de más de 50 días: $6,671.15 (desde " + f(295)), res["844562"][0])
-control("$345.00" in res["1003"][0] and f(120) in res["1003"][0], f"1003 suma solo lo vencido viejo: {res['1003'][0]}")
+                   "1004": "sin deuda", "9999": "error"}, f"clases {clases}")
+control(res["844562"][0] == f"$6,671.15 desde {f(295)} (295 días)", res["844562"][0])
+control(res["1001"][0].endswith(f"desde {f(20)} (20 días)"), res["1001"][0])
+control(res["1003"][0] == f"$345.00 desde {f(120)} (120 días)", f"1003 suma lo vencido, no lo a vencer: {res['1003'][0]}")
+control(res["1004"][0] == "Sin deuda", f"1004 solo a vencer: {res['1004'][0]}")
 control("no existe" in res["9999"][0], f"9999: {res['9999'][0]}")
 control(res["844562"][2][0]["tipo"] == "TRIBUTOS DOMICILIARIOS" and "PADRON 87577" in res["844562"][2][0]["descripcion"],
         "lee tipo y descripción")
-control([r[1] for r in res2.values()] == ["sin deuda", "atrasada"], "segunda vuelta (cuentas a mano)")
+control([r[1] for r in res2.values()] == ["sin deuda", "atrasada", "reciente"], "segunda vuelta (cuentas a mano)")
+control(res2["1005"][0] == "$50.00" and "sin fecha" in cd.observacion(res2["1005"]), f"1005 sin fechas: {res2['1005'][0]}")
 
 hs = openpyxl.load_workbook(salida)
 h1 = hs.worksheets[0]
 col = [c.value for c in h1[1]].index("Deuda") + 1
 valores = {r: h1.cell(r, col).value for r in range(3, 12)}
-control(valores[3].startswith("Deuda de más de 50") and valores[5] == "Sin deuda" and valores[9] == valores[4]
+control(valores[3].startswith("$6,671.15 desde") and valores[5] == "Sin deuda" and valores[9] == valores[4]
         and valores[11] is None and valores[10] is None, f"columna Deuda {valores}")
 control(h1.cell(3, col).fill.fgColor.rgb.endswith("FFC7CE"), "color rojo para más de 50 días")
 det = hs["Detalle deuda"]
@@ -231,7 +256,17 @@ control(len([r for r in filas_det if r[0] == "1003"]) == 3 and [r[11] for r in f
 control(filas_det[0][9] == 6671.15 and filas_det[0][4] is not None, f"importe y fecha como números: {filas_det[0]}")
 control(" - deuda " in salida.name and planilla.exists(), f"copia {salida.name}; la original sigue igual")
 r2 = openpyxl.load_workbook(salida2)["Resumen"]
-control([c.value for c in r2[2]][:1] == ["1002"] and r2.cell(3, 4).value.startswith("Deuda de más"), "resultado de cuentas a mano")
+control([c.value for c in r2[2]][:1] == ["1002"] and r2.cell(3, 4).value.startswith("$6,671.15"), "resultado de cuentas a mano")
+h3 = openpyxl.load_workbook(salida3)
+a3 = h3.worksheets[0]
+control(a3.max_column == 9 and [a3.cell(r, 8).value for r in (2, 3, 4)] == [res["844562"][0], "Sin deuda", res["1001"][0]],
+        f"planilla real: completa «¿Pagó? / deuda» sin agregar columna {[a3.cell(r, 8).value for r in (2, 3, 4)]}")
+control(a3.cell(5, 8).value == "No se pudo consultar" and a3.cell(5, 6).value.startswith("nota previa · La cuenta 9999")
+        and a3.cell(2, 6).value is None, f"Observación: {[a3.cell(r, 6).value for r in (2, 3, 4, 5)]}")
+control(all(a3.cell(r, 7).value is not None and a3.cell(r, 7).value.date() == date.today() for r in (2, 3, 4)),
+        "planilla real: anota la Fecha de control")
+control(a3.cell(3, 5).value == "comentario" and h3.sheetnames == ["A controlar", "Ya paga el inquilino", "Detalle deuda"],
+        f"planilla real: lo demás intacto {h3.sheetnames}")
 control(not capturas or all(c.startswith("error_deuda_") for c in capturas), f"capturas: {capturas}")
 
 print("RESULTADO:", "OK" if not fallas else f"FALLA ({len(fallas)})")

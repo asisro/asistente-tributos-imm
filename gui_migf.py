@@ -29,8 +29,10 @@ from descargar_facturas_migf import BASE, DETENER
 
 TITULO = "Asistente de Tributos Intendencia Montevideo"
 CONFIG = BASE / "configuracion.json"
-TIPOS = ["(todos)", "TRIBUTOS DOMICILIARIOS", "ADICIONAL MERCANTIL", "CONTRIBUCION INMOBILIARIA"]
-CLAVE_CONFIG = {"contribucion": "planilla", "tributos": "planilla_tributos", "mercantil": "planilla_mercantil"}
+# "SANEAMIENTO": el filtro es parcial, así coincide con "Tarifa de saneamiento" como figure en Mis cuentas.
+TIPOS = ["(todos)", "TRIBUTOS DOMICILIARIOS", "ADICIONAL MERCANTIL", "CONTRIBUCION INMOBILIARIA", "SANEAMIENTO"]
+CLAVE_CONFIG = {"contribucion": "planilla", "tributos": "planilla_tributos", "mercantil": "planilla_mercantil",
+                "saneamiento": "planilla_saneamiento"}
 
 # ---------- Tokens de diseño
 C = {
@@ -567,19 +569,22 @@ class Ventana(tk.Tk):
         self.mostrar_planilla()
 
     def vista_quitar(self):
-        v = self.nueva_vista("quitar", "Quitar una cuenta", "Solo cuentas de la grilla «NO PAGAR o PAGAN LOS PROP.»",
+        v = self.nueva_vista("quitar", "Quitar una cuenta", "Solo cuentas de la grilla «NO PAGAR o PAGAN LOS …»",
                              self.quitar)
+        self.tipo_quitar = tk.StringVar(value=leer_config().get("quitar_tipo", "contribucion"))
         aviso = tk.Frame(v, bg=C["error_fondo"], highlightthickness=1, highlightbackground="#F3B8B2")
         aviso.pack(fill="x")
         tk.Label(aviso, text="La baja no se deshace y la Intendencia manda un correo por cada cuenta quitada.",
                  bg=C["error_fondo"], fg=C["error"], font=F["negrita"]).pack(anchor="w", padx=12, pady=(8, 0))
-        texto = tk.Label(aviso, text="Solo se quita si la cuenta figura en la grilla «NO PAGAR o PAGAN LOS PROP.» de la "
-                 "planilla de Contribución y coincide el padrón. Antes de quitar se muestra qué cuenta es y se pide "
+        texto = tk.Label(aviso, text="Solo se quita si la cuenta figura en la grilla «NO PAGAR o PAGAN LOS …» de la "
+                 "planilla del tipo elegido y coincide el padrón. Antes de quitar se muestra qué cuenta es y se pide "
                  "confirmación. Para quitar varias a la vez se usa la línea de comandos.", bg=C["error_fondo"],
                  fg=C["texto"], font=F["base"], justify="left", anchor="w")
         ajustable(texto).pack(fill="x", padx=12, pady=(2, 8))
         t = tarjeta(v)
         t.pack(fill="x", pady=(10, 0))
+        self.selector_tipo(t, self.tipo_quitar, lambda: guardar_config(quitar_tipo=self.tipo_quitar.get())).pack(
+            anchor="w", padx=16, pady=(14, 0))
         fila = tk.Frame(t, bg=C["panel"])
         fila.pack(fill="x", padx=16, pady=14)
         ttk.Label(fila, text="Cuenta corriente", style="Panel.TLabel").pack(side="left")
@@ -673,16 +678,17 @@ class Ventana(tk.Tk):
         t.pack(fill="x")
         tk.Label(t, text="Qué hace", bg=C["panel"], font=F["seccion"]).pack(anchor="w", padx=14, pady=(10, 2))
         texto = tk.Label(t, text="Entra a Consulta de Deuda Web y, cuenta por cuenta, acepta el consentimiento, elige "
-                         "«Titular», escribe la cuenta, acepta los términos y lee la «Deuda por tributo». Marca las que "
-                         f"tienen deuda desde hace más de {consultar_deuda_migf.DIAS} días. Con una planilla guarda una "
-                         "copia con la columna «Deuda» y una hoja «Detalle deuda» (la original no se modifica); con "
+                         "«Titular», escribe la cuenta, acepta los términos y lee la «Deuda por tributo». Escribe «Sin deuda» "
+                         "o el importe, desde cuándo y los días (p. ej. «$6,671.15 desde 01/03/2026 (295 días)»). Con "
+                         "una planilla guarda una copia con la columna «¿Pagó? / deuda» (o «Deuda» si no la tiene) y "
+                         "una hoja «Detalle deuda»; los casos especiales van a «Observación» (la original no se modifica); con "
                          "cuentas escritas, una planilla nueva en «resultados». Solo consulta: no cambia nada en el sitio.",
                          bg=C["panel"], fg=C["texto"], justify="left", anchor="w")
         ajustable(texto).pack(fill="x", padx=14)
         leyenda = tk.Frame(t, bg=C["panel"])
         leyenda.pack(anchor="w", padx=14, pady=(8, 12))
         for texto, tipo in ((f"Deuda de más de {consultar_deuda_migf.DIAS} días", "error"),
-                            ("Deuda reciente o a vencer", "aviso"), ("Sin deuda", "ok"),
+                            (f"Deuda de menos de {consultar_deuda_migf.DIAS} días", "aviso"), ("Sin deuda", "ok"),
                             ("No se pudo consultar", "info")):
             chip(leyenda, texto, tipo).pack(side="left", padx=(0, 6))
 
@@ -1096,13 +1102,19 @@ class Ventana(tk.Tk):
         if not cuenta.isdigit():
             messagebox.showwarning(TITULO, "Escribí la cuenta corriente (solo números).")
             return
-        self.con_planillas_al_dia(["contribucion"], lambda: self.quitar_cuenta(cuenta))
+        clave = self.tipo_quitar.get()
+        self.con_planillas_al_dia([clave], lambda: self.quitar_cuenta(cuenta, clave))
 
-    def quitar_cuenta(self, cuenta):
+    def quitar_cuenta(self, cuenta, clave="contribucion"):
         self.estado.config(text="Consultando la planilla…")
         self.update_idletasks()
+        titulo = agregar_cuentas_migf.TIPOS[clave]["titulo"]
         try:
-            a_quitar, _ = eliminar_cuentas_migf.objetivos()
+            agregar_cuentas_migf.usar_tipo(clave)
+            try:
+                a_quitar, _ = eliminar_cuentas_migf.objetivos()
+            finally:
+                agregar_cuentas_migf.usar_tipo("contribucion")
         except SystemExit as e:  # leer_planilla termina el programa si algo falta
             messagebox.showerror(TITULO, f"No se pudo leer la planilla:\n{e}")
             self.estado.config(text="Listo.")
@@ -1114,14 +1126,14 @@ class Ventana(tk.Tk):
         self.estado.config(text="Listo.")
         datos = a_quitar.get(cuenta)
         if not datos:
-            messagebox.showwarning(TITULO, f"La cuenta {cuenta} no está en la grilla \"NO PAGAR o PAGAN LOS "
-                                   "PROP.\" de la planilla (o no se puede identificar), así que no se quita.")
+            messagebox.showwarning(TITULO, f"La cuenta {cuenta} no está en la grilla \"NO PAGAR o PAGAN LOS ...\" "
+                                   f"de la planilla de {titulo} (o no se puede identificar), así que no se quita.")
             return
         if messagebox.askokcancel(
-                TITULO, f"Se va a QUITAR de Mis cuentas:\n\nCuenta corriente: {cuenta}\nPadrón: {datos['padron']}\n"
+                TITULO, f"Se va a QUITAR de Mis cuentas ({titulo}):\n\nCuenta corriente: {cuenta}\nPadrón: {datos['padron']}\n"
                         f"Dirección: {datos['direccion']}\n\nNo se puede deshacer y llegará un correo. ¿Continuar?",
                 icon="warning"):
-            self.correr(["quitar", "eliminar", cuenta], al_dia=True)  # la planilla se acaba de actualizar
+            self.correr(["quitar", clave, "eliminar", cuenta], al_dia=True)  # la planilla se acaba de actualizar
 
     # ================================================================ ejecución
     def comando(self, args):
@@ -1135,7 +1147,7 @@ class Ventana(tk.Tk):
         if self.proceso:
             return
         if not al_dia and args[0] in ("agregar", "quitar") and "explorar" not in args:
-            claves = [args[1]] if args[0] == "agregar" and args[1] in agregar_cuentas_migf.TIPOS else ["contribucion"]
+            claves = [args[1]] if args[1] in agregar_cuentas_migf.TIPOS else ["contribucion"]
             self.con_planillas_al_dia(claves, lambda: self.correr(args, nota, al_dia=True, al_terminar=al_terminar))
             return
         self.al_terminar, self.marcas = al_terminar, []
