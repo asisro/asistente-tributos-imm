@@ -17,8 +17,9 @@ y hace el trabajo solo, mientras vos ves en pantalla lo que va haciendo.
 | **Agregar cuentas** | Lee una planilla de Excel con la lista de cuentas y las va agregando a "Mis cuentas", una por una. | Sí |
 | **Quitar una cuenta** | Saca de "Mis cuentas" una cuenta que ya no corresponde. | Sí, y **no se puede deshacer** |
 | **Verificar pagos** | Mira si la última factura de cada cuenta de la planilla está paga, en fecha o con atraso, y lo anota en una copia de la planilla. | No |
+| **Consultar deuda** | En "Consulta de Deuda Web" consulta la deuda de cada cuenta de la planilla y anota "Sin deuda" o el importe, desde cuándo y cuántos días, en una copia de la planilla. Marca en rojo la deuda de más de 50 días. | No |
 
-Funciona con **Contribución inmobiliaria**, **Tributos domiciliarios** y **Adicional mercantil**.
+Funciona con **Contribución inmobiliaria**, **Tributos domiciliarios**, **Adicional mercantil** y **Saneamiento**.
 Las facturas de Adicional mercantil se reconocen solas (por los conceptos de la factura) y se guardan aparte.
 
 ---
@@ -45,7 +46,7 @@ Si una cuenta da error, el asistente lo anota y **sigue con la siguiente**: no h
 - **Probá primero con pocas cuentas.** Al agregar cuentas se puede elegir una cantidad chica para probar.
 - **Quitar cuentas no tiene vuelta atrás**: la Intendencia manda un correo por cada cuenta quitada.
   Por eso el asistente siempre pide confirmación antes.
-- La planilla original **nunca se modifica**: el verificador de pagos guarda una copia nueva.
+- La planilla original **nunca se modifica**: el verificador de pagos y la consulta de deuda guardan una copia nueva.
 
 ### Planillas de ejemplo
 
@@ -55,6 +56,7 @@ columnas que espera el asistente:
 - [Ejemplo - Contribución inmobiliaria.xlsx](ejemplos/Ejemplo%20-%20Contribuci%C3%B3n%20inmobiliaria.xlsx)
 - [Ejemplo - Tributos domiciliarios.xlsx](ejemplos/Ejemplo%20-%20Tributos%20domiciliarios.xlsx)
 - [Ejemplo - Adicional mercantil.xlsx](ejemplos/Ejemplo%20-%20Adicional%20mercantil.xlsx)
+- [Ejemplo - Saneamiento.xlsx](ejemplos/Ejemplo%20-%20Saneamiento.xlsx)
 
 Lo importante:
 - Se usa **la primera hoja** del archivo. Los encabezados van en la fila 1 y no se les cambia el nombre:
@@ -115,6 +117,7 @@ Bajás el actualizador de la que quieras y lo ejecutás de la misma forma.
 | `agregar_cuentas_migf.py` | Lee la planilla, agrega cuentas y verifica cuáles están realmente en el sitio. |
 | `eliminar_cuentas_migf.py` | Quita cuentas (con controles: la cuenta y el padrón deben coincidir con la planilla). |
 | `verificar_pagos_migf.py` | Lee el estado de la última factura y escribe la copia de la planilla. |
+| `consultar_deuda_migf.py` | Consulta la deuda en "Consulta de Deuda Web" (otra aplicación de la Intendencia, con el mismo inicio de sesión) y escribe la copia de la planilla. |
 | `drive_migf.py` | Baja planillas de Google Drive. |
 | `gui_migf.py` | La ventana. Corre cada tarea como un proceso aparte y muestra lo que va escribiendo. |
 | `migf.py` | Punto de entrada del `.exe`: sin argumentos abre la ventana; con argumentos funciona por línea de comandos. |
@@ -162,6 +165,10 @@ recargar la página. Estos fueron los puntos difíciles:
   claro si ese perfil ya está abierto, el programa lo detecta antes (por el archivo de bloqueo) y avisa.
 - **Redirecciones durante la carga.** A veces el sitio redirige mientras carga y Playwright informa
   `net::ERR_ABORTED`. Se tolera ese caso y se sigue con la página a la que se llegó.
+- **Consulta de deuda: cada "Siguiente" recarga la página entera.** Leer la pantalla justo en ese momento daba
+  "Execution context was destroyed"; la lectura se reintenta cuando la página termina de cargar. Además, el campo
+  del número de cuenta aparece por AJAX medio segundo después de elegir "Titular", y sus etiquetas no están
+  asociadas al campo: se lo busca por el texto de ayuda o por la etiqueta, lo que aparezca primero.
 - **Errores sueltos.** Si una cuenta falla, se guarda una captura de la pantalla y el motivo, y se sigue con la
   siguiente. Solo se frena si se cierra el navegador, vence la sesión o hay muchos errores seguidos.
 
