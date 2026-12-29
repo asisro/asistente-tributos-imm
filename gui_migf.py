@@ -22,14 +22,17 @@ from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
 
 import agregar_cuentas_migf
+import consultar_deuda_migf
 import descargar_facturas_migf
 import eliminar_cuentas_migf
 from descargar_facturas_migf import BASE, DETENER
 
 TITULO = "Asistente de Tributos Intendencia Montevideo"
 CONFIG = BASE / "configuracion.json"
-TIPOS = ["(todos)", "TRIBUTOS DOMICILIARIOS", "ADICIONAL MERCANTIL", "CONTRIBUCION INMOBILIARIA"]
-CLAVE_CONFIG = {"contribucion": "planilla", "tributos": "planilla_tributos", "mercantil": "planilla_mercantil"}
+# "SANEAMIENTO": el filtro es parcial, así coincide con "Tarifa de saneamiento" como figure en Mis cuentas.
+TIPOS = ["(todos)", "TRIBUTOS DOMICILIARIOS", "ADICIONAL MERCANTIL", "CONTRIBUCION INMOBILIARIA", "SANEAMIENTO"]
+CLAVE_CONFIG = {"contribucion": "planilla", "tributos": "planilla_tributos", "mercantil": "planilla_mercantil",
+                "saneamiento": "planilla_saneamiento"}
 
 # ---------- Tokens de diseño
 C = {
@@ -44,7 +47,8 @@ F = {"base": ("Segoe UI", 9), "medio": ("Segoe UI", 10), "negrita": ("Segoe UI S
      "chico": ("Segoe UI", 8), "mono": ("Consolas", 9)}
 ESP = 8
 VISTAS = [("descargar", "⇩", "Descargar facturas"), ("agregar", "＋", "Agregar cuentas"),
-          ("quitar", "−", "Quitar una cuenta"), ("pagos", "✓", "Verificar pagos")]
+          ("quitar", "−", "Quitar una cuenta"), ("pagos", "✓", "Verificar pagos"),
+          ("deuda", "$", "Consultar deuda")]
 PROGRESO = re.compile(r"^== (\d+)/(\d+) ")  # "== 3/150 fila …" (agregar)
 FALTAN = re.compile(r"\(faltan (\d+)\)")    # verificador de pagos
 
@@ -223,6 +227,7 @@ class Ventana(tk.Tk):
         self.vista_agregar()
         self.vista_quitar()
         self.vista_pagos()
+        self.vista_deuda()
         self.vista_actual = None
         self.mostrar_vista(config.get("vista", "descargar") if config.get("vista") in self.vistas else "descargar")
         self.atajos()
@@ -320,7 +325,7 @@ class Ventana(tk.Tk):
         self.caja_actividad = bloque("Última actividad")
         self.caja_recientes = bloque("Archivos recientes")
         atajos = bloque("Atajos")
-        for tecla, texto in (("Ctrl+1…4", "cambiar de tarea"), ("F5", "acción principal"),
+        for tecla, texto in (("Ctrl+1…5", "cambiar de tarea"), ("F5", "acción principal"),
                              ("Esc", "detener lo que corre"), ("Ctrl+L", "ver/ocultar registro")):
             r = tk.Frame(atajos, bg=C["panel"])
             r.pack(fill="x", pady=1)
@@ -564,19 +569,22 @@ class Ventana(tk.Tk):
         self.mostrar_planilla()
 
     def vista_quitar(self):
-        v = self.nueva_vista("quitar", "Quitar una cuenta", "Solo cuentas de la grilla «NO PAGAR o PAGAN LOS PROP.»",
+        v = self.nueva_vista("quitar", "Quitar una cuenta", "Solo cuentas de la grilla «NO PAGAR o PAGAN LOS …»",
                              self.quitar)
+        self.tipo_quitar = tk.StringVar(value=leer_config().get("quitar_tipo", "contribucion"))
         aviso = tk.Frame(v, bg=C["error_fondo"], highlightthickness=1, highlightbackground="#F3B8B2")
         aviso.pack(fill="x")
         tk.Label(aviso, text="La baja no se deshace y la Intendencia manda un correo por cada cuenta quitada.",
                  bg=C["error_fondo"], fg=C["error"], font=F["negrita"]).pack(anchor="w", padx=12, pady=(8, 0))
-        texto = tk.Label(aviso, text="Solo se quita si la cuenta figura en la grilla «NO PAGAR o PAGAN LOS PROP.» de la "
-                 "planilla de Contribución y coincide el padrón. Antes de quitar se muestra qué cuenta es y se pide "
+        texto = tk.Label(aviso, text="Solo se quita si la cuenta figura en la grilla «NO PAGAR o PAGAN LOS …» de la "
+                 "planilla del tipo elegido y coincide el padrón. Antes de quitar se muestra qué cuenta es y se pide "
                  "confirmación. Para quitar varias a la vez se usa la línea de comandos.", bg=C["error_fondo"],
                  fg=C["texto"], font=F["base"], justify="left", anchor="w")
         ajustable(texto).pack(fill="x", padx=12, pady=(2, 8))
         t = tarjeta(v)
         t.pack(fill="x", pady=(10, 0))
+        self.selector_tipo(t, self.tipo_quitar, lambda: guardar_config(quitar_tipo=self.tipo_quitar.get())).pack(
+            anchor="w", padx=16, pady=(14, 0))
         fila = tk.Frame(t, bg=C["panel"])
         fila.pack(fill="x", padx=16, pady=14)
         ttk.Label(fila, text="Cuenta corriente", style="Panel.TLabel").pack(side="left")
@@ -623,6 +631,65 @@ class Ventana(tk.Tk):
         leyenda.pack(anchor="w", padx=14, pady=(8, 12))
         for texto, tipo in (("Pago en fecha", "ok"), ("Pago con atraso", "aviso"),
                             ("A vencer / no está / error", "error"), ("OJO: factura de otro tributo", "error")):
+            chip(leyenda, texto, tipo).pack(side="left", padx=(0, 6))
+
+    def vista_deuda(self):
+        v = self.nueva_vista("deuda", "Consultar deuda", "Consulta de Deuda Web: cuentas con deuda de más de "
+                             f"{consultar_deuda_migf.DIAS} días", self.consultar_deuda)
+        config = leer_config()
+        self.origen_deuda = tk.StringVar(value=config.get("deuda_origen", "planilla"))
+        t = tarjeta(v)
+        t.pack(fill="x")
+        arriba = tk.Frame(t, bg=C["panel"])
+        arriba.pack(fill="x", padx=14, pady=(12, 8))
+        for valor, texto in (("planilla", "De una planilla"), ("cuentas", "Escribir cuentas")):
+            r = ttk.Radiobutton(arriba, text=texto, value=valor, variable=self.origen_deuda,
+                                command=self.mostrar_origen_deuda, style="Seg.Toolbutton")
+            r.pack(side="left", padx=(0, 1))
+            self.botones.append(r)
+        self.caja_planilla_deuda = tk.Frame(t, bg=C["panel"])
+        fila = self.caja_planilla_deuda
+        self.boton(fila, "De Google Drive…", self.elegir_deuda_drive).pack(side="right", padx=(4, 0))
+        self.boton(fila, "De la PC…", self.elegir_deuda_pc).pack(side="right")
+        tk.Label(fila, text="▤", bg=C["panel"], fg=C["ok"], font=("Segoe UI", 18)).pack(side="left")
+        textos = tk.Frame(fila, bg=C["panel"])
+        textos.pack(side="left", padx=ESP, fill="x", expand=True)
+        self.nombre_deuda = tk.Label(textos, bg=C["panel"], font=F["negrita"], anchor="w")
+        self.nombre_deuda.pack(fill="x")
+        self.etiqueta_deuda = tk.Label(textos, bg=C["panel"], fg=C["suave"], font=F["chico"], anchor="w")
+        self.etiqueta_deuda.pack(fill="x")
+        self.caja_cuentas_deuda = tk.Frame(t, bg=C["panel"])
+        self.cuentas_deuda = tk.Text(self.caja_cuentas_deuda, height=3, font=F["mono"], relief="solid", bd=1,
+                                     highlightthickness=0, wrap="word", padx=6, pady=4)
+        self.cuentas_deuda.pack(fill="x")
+        self.cuentas_deuda.insert("1.0", config.get("deuda_cuentas", ""))
+        ttk.Label(self.caja_cuentas_deuda, text="Números de cuenta corriente separados por espacio, coma o renglón.",
+                  style="Suave.TLabel").pack(anchor="w", pady=(4, 0))
+        self.mostrar_planilla_deuda()
+        self.mostrar_origen_deuda()
+
+        acciones = ttk.Frame(v)
+        acciones.pack(fill="x", pady=10)
+        self.boton(acciones, "Abrir último resultado", lambda: abrir_ruta(
+            leer_config().get("deuda_resultado") or "")).pack(side="left")
+        self.boton(acciones, "Consultar deuda   F5", self.consultar_deuda, style="Acento.TButton").pack(side="right")
+
+        t = tarjeta(v)
+        t.pack(fill="x")
+        tk.Label(t, text="Qué hace", bg=C["panel"], font=F["seccion"]).pack(anchor="w", padx=14, pady=(10, 2))
+        texto = tk.Label(t, text="Entra a Consulta de Deuda Web y, cuenta por cuenta, acepta el consentimiento, elige "
+                         "«Titular», escribe la cuenta, acepta los términos y lee la «Deuda por tributo». Escribe «Sin deuda» "
+                         "o el importe, desde cuándo y los días (p. ej. «$6,671.15 desde 01/03/2026 (295 días)»). Con "
+                         "una planilla guarda una copia con la columna «¿Pagó? / deuda» (o «Deuda» si no la tiene) y "
+                         "una hoja «Detalle deuda»; los casos especiales van a «Observación» (la original no se modifica); con "
+                         "cuentas escritas, una planilla nueva en «resultados». Solo consulta: no cambia nada en el sitio.",
+                         bg=C["panel"], fg=C["texto"], justify="left", anchor="w")
+        ajustable(texto).pack(fill="x", padx=14)
+        leyenda = tk.Frame(t, bg=C["panel"])
+        leyenda.pack(anchor="w", padx=14, pady=(8, 12))
+        for texto, tipo in ((f"Deuda de más de {consultar_deuda_migf.DIAS} días", "error"),
+                            (f"Deuda de menos de {consultar_deuda_migf.DIAS} días", "aviso"), ("Sin deuda", "ok"),
+                            ("No se pudo consultar", "info")):
             chip(leyenda, texto, tipo).pack(side="left", padx=(0, 6))
 
     # ================================================================ resumen de Agregar y panel derecho
@@ -686,7 +753,7 @@ class Ventana(tk.Tk):
         args = self.corrida.get("args", [])
         if not args or args[0] == "drive":
             return
-        nombres = {"facturas": "Descarga", "quitar": "Quitar cuenta", "pagos": "Pagos"}
+        nombres = {"facturas": "Descarga", "quitar": "Quitar cuenta", "pagos": "Pagos", "deuda": "Consulta de deuda"}
         if args[0] == "agregar":
             accion = {"revisar": "Revisar", "verificar": "Verificar", "explorar": "Explorar", "cargar": "Carga"}.get(
                 args[2] if len(args) > 2 else "", "Agregar")
@@ -719,7 +786,7 @@ class Ventana(tk.Tk):
         for w in self.caja_recientes.winfo_children():
             w.destroy()
         datos = self.datos_alta()
-        candidatos = [leer_config().get("pagos_resultado"), datos["registro"], datos["verificacion"],
+        candidatos = [leer_config().get("deuda_resultado"), leer_config().get("pagos_resultado"), datos["registro"], datos["verificacion"],
                       datos["vista_previa"], eliminar_cuentas_migf.REGISTRO]
         existentes = sorted({Path(c) for c in candidatos if c and Path(c).exists()},
                             key=lambda p: p.stat().st_mtime, reverse=True)
@@ -774,6 +841,122 @@ class Ventana(tk.Tk):
                     abrir_ruta(hechas[-1]["ruta"])
 
         self.correr(["pagos", self.tipo_pagos.get(), str(ruta)], al_terminar=al_terminar)
+
+    # ---------- Consultar deuda (consultar_deuda_migf.py)
+    def mostrar_origen_deuda(self):
+        guardar_config(deuda_origen=self.origen_deuda.get())
+        if self.origen_deuda.get() == "planilla":
+            self.caja_cuentas_deuda.pack_forget()
+            self.caja_planilla_deuda.pack(fill="x", padx=14, pady=(0, 12))
+        else:
+            self.caja_planilla_deuda.pack_forget()
+            self.caja_cuentas_deuda.pack(fill="x", padx=14, pady=(0, 12))
+            self.cuentas_deuda.focus_set()
+
+    def planilla_deuda(self):
+        ruta = leer_config().get("deuda_planilla")
+        return Path(ruta) if ruta else None
+
+    def mostrar_planilla_deuda(self):
+        ruta, drive = self.planilla_deuda(), leer_config().get("deuda_planilla_drive")
+        if drive:
+            self.nombre_deuda.config(text=drive["nombre"])
+            self.etiqueta_deuda.config(text=f"Google Drive: {drive['nombre']}  (se baja la versión actual en cada uso)")
+        elif ruta:
+            self.nombre_deuda.config(text=ruta.name + ("" if ruta.exists() else "  (no se encuentra)"))
+            self.etiqueta_deuda.config(text=str(ruta.parent))
+        else:
+            self.nombre_deuda.config(text="Ninguna planilla elegida")
+            self.etiqueta_deuda.config(text="Se usa la columna CUENTA CORRIENTE de la primera hoja.")
+
+    def elegir_deuda_pc(self):
+        actual = self.planilla_deuda()
+        ruta = filedialog.askopenfilename(
+            title="Planilla con las cuentas a consultar",
+            initialdir=str(actual.parent if actual and actual.parent.exists() else BASE / "Planillas"),
+            filetypes=[("Planilla de Excel", "*.xlsx *.xlsm"), ("Todos", "*.*")])
+        if ruta:
+            guardar_config(deuda_planilla=ruta, deuda_planilla_drive=None)
+            self.mostrar_planilla_deuda()
+
+    def elegir_deuda_drive(self):
+        if not messagebox.askokcancel(
+                TITULO, "Se abre Google Drive en el navegador para elegir la planilla con las cuentas.\n\n"
+                        "1. Si lo pide, iniciá sesión con tu cuenta de Google (solo la primera vez).\n"
+                        "2. Navegá hasta la planilla y abrila con doble clic.\n\n"
+                        "El asistente la toma sola y cierra el navegador."):
+            return
+        previa = leer_config().get("deuda_planilla_drive") or {}
+        carpeta = previa.get("carpeta") or leer_config().get("drive_carpeta")
+
+        def al_terminar(codigo, marcas):
+            elegidas = [m for m in marcas if m.get("_marca") == "DRIVE"]
+            if codigo or not elegidas:
+                return
+            e = elegidas[-1]
+            if e.get("carpeta"):
+                guardar_config(drive_carpeta=e["carpeta"])
+            guardar_config(deuda_planilla=e["ruta"], deuda_planilla_drive={
+                "id": e["id"], "nombre": e["nombre"], "carpeta": e.get("carpeta")})
+            self.mostrar_planilla_deuda()
+
+        self.correr(["drive", "elegir"] + ([carpeta] if carpeta else []), al_terminar=al_terminar)
+
+    def consultar_deuda(self):
+        if self.proceso:
+            return
+
+        def al_terminar(codigo, marcas):
+            hechas = [m for m in marcas if m.get("_marca") == "DEUDA"]
+            if hechas:
+                guardar_config(deuda_resultado=hechas[-1]["ruta"])
+                self.actualizar_recientes()
+                if messagebox.askyesno(TITULO, f"Se guardó el resultado de la consulta de deuda:\n"
+                                       f"{hechas[-1]['ruta']}\n\n¿Abrirlo?"):
+                    abrir_ruta(hechas[-1]["ruta"])
+
+        if self.origen_deuda.get() == "cuentas":
+            texto = self.cuentas_deuda.get("1.0", "end").strip()
+            guardar_config(deuda_cuentas=texto)
+            cuentas = [c for c in re.split(r"[\s,;]+", texto) if c]
+            malas = [c for c in cuentas if not c.isdigit()]
+            if not cuentas or malas:
+                messagebox.showwarning(TITULO, "Escribí los números de cuenta corriente (solo números)."
+                                       + (f"\n\nNo válidas: {' '.join(malas[:10])}" if malas else ""))
+                return
+            if messagebox.askokcancel(TITULO, f"Se consulta la deuda de {len(cuentas)} cuenta(s) en Consulta de Deuda "
+                                      "Web. Si pide iniciar sesión, hacelo en la ventana del navegador.\n\n¿Continuar?"):
+                self.correr(["deuda", "cuentas", *cuentas], al_terminar=al_terminar)
+            return
+
+        ruta, drive = self.planilla_deuda(), leer_config().get("deuda_planilla_drive")
+        if not drive and not (ruta and ruta.exists()):
+            messagebox.showwarning(TITULO, "Elegí primero la planilla con «De la PC…» o «De Google Drive…».")
+            return
+        if not messagebox.askokcancel(TITULO, f"Se consulta la deuda de cada cuenta de la planilla:\n"
+                                      f"{drive['nombre'] if drive else ruta.name}\n\nEntra cuenta por cuenta (puede "
+                                      "tardar). No se modifica nada en el sitio ni en la planilla original. ¿Continuar?"):
+            return
+
+        def correr_con(ruta_):
+            self.correr(["deuda", "planilla", str(ruta_)], al_terminar=al_terminar)
+
+        if not drive:
+            correr_con(ruta)
+            return
+
+        def bajada(codigo, marcas):
+            nuevas = [m for m in marcas if m.get("_marca") == "DRIVE"]
+            if not codigo and nuevas:
+                guardar_config(deuda_planilla=nuevas[-1]["ruta"])
+                self.mostrar_planilla_deuda()
+                self.after(200, lambda: correr_con(nuevas[-1]["ruta"]))
+            elif ruta and ruta.exists() and messagebox.askyesno(
+                    TITULO, "No se pudo actualizar la planilla desde Google Drive (ver el registro). ¿Seguir con "
+                            f"la última copia bajada?\n{ruta}"):
+                self.after(200, lambda: correr_con(ruta))
+
+        self.correr(["drive", "bajar", drive["id"], drive["nombre"]], al_terminar=bajada)
 
     def datos_alta(self):
         return agregar_cuentas_migf.TIPOS[self.tipo_alta.get()]
@@ -919,13 +1102,19 @@ class Ventana(tk.Tk):
         if not cuenta.isdigit():
             messagebox.showwarning(TITULO, "Escribí la cuenta corriente (solo números).")
             return
-        self.con_planillas_al_dia(["contribucion"], lambda: self.quitar_cuenta(cuenta))
+        clave = self.tipo_quitar.get()
+        self.con_planillas_al_dia([clave], lambda: self.quitar_cuenta(cuenta, clave))
 
-    def quitar_cuenta(self, cuenta):
+    def quitar_cuenta(self, cuenta, clave="contribucion"):
         self.estado.config(text="Consultando la planilla…")
         self.update_idletasks()
+        titulo = agregar_cuentas_migf.TIPOS[clave]["titulo"]
         try:
-            a_quitar, _ = eliminar_cuentas_migf.objetivos()
+            agregar_cuentas_migf.usar_tipo(clave)
+            try:
+                a_quitar, _ = eliminar_cuentas_migf.objetivos()
+            finally:
+                agregar_cuentas_migf.usar_tipo("contribucion")
         except SystemExit as e:  # leer_planilla termina el programa si algo falta
             messagebox.showerror(TITULO, f"No se pudo leer la planilla:\n{e}")
             self.estado.config(text="Listo.")
@@ -937,14 +1126,14 @@ class Ventana(tk.Tk):
         self.estado.config(text="Listo.")
         datos = a_quitar.get(cuenta)
         if not datos:
-            messagebox.showwarning(TITULO, f"La cuenta {cuenta} no está en la grilla \"NO PAGAR o PAGAN LOS "
-                                   "PROP.\" de la planilla (o no se puede identificar), así que no se quita.")
+            messagebox.showwarning(TITULO, f"La cuenta {cuenta} no está en la grilla \"NO PAGAR o PAGAN LOS ...\" "
+                                   f"de la planilla de {titulo} (o no se puede identificar), así que no se quita.")
             return
         if messagebox.askokcancel(
-                TITULO, f"Se va a QUITAR de Mis cuentas:\n\nCuenta corriente: {cuenta}\nPadrón: {datos['padron']}\n"
+                TITULO, f"Se va a QUITAR de Mis cuentas ({titulo}):\n\nCuenta corriente: {cuenta}\nPadrón: {datos['padron']}\n"
                         f"Dirección: {datos['direccion']}\n\nNo se puede deshacer y llegará un correo. ¿Continuar?",
                 icon="warning"):
-            self.correr(["quitar", "eliminar", cuenta], al_dia=True)  # la planilla se acaba de actualizar
+            self.correr(["quitar", clave, "eliminar", cuenta], al_dia=True)  # la planilla se acaba de actualizar
 
     # ================================================================ ejecución
     def comando(self, args):
@@ -958,7 +1147,7 @@ class Ventana(tk.Tk):
         if self.proceso:
             return
         if not al_dia and args[0] in ("agregar", "quitar") and "explorar" not in args:
-            claves = [args[1]] if args[0] == "agregar" and args[1] in agregar_cuentas_migf.TIPOS else ["contribucion"]
+            claves = [args[1]] if args[1] in agregar_cuentas_migf.TIPOS else ["contribucion"]
             self.con_planillas_al_dia(claves, lambda: self.correr(args, nota, al_dia=True, al_terminar=al_terminar))
             return
         self.al_terminar, self.marcas = al_terminar, []
@@ -1001,7 +1190,7 @@ class Ventana(tk.Tk):
                 linea = self.salida.get_nowait()
                 if linea is None:
                     self.terminar()
-                elif linea.startswith(("@@DRIVE ", "@@PAGOS ")):  # resultados para la ventana, no se muestran
+                elif linea.startswith(("@@DRIVE ", "@@PAGOS ", "@@DEUDA ")):  # resultados para la ventana, no se muestran
                     marca, _, datos = linea[2:].partition(" ")
                     try:
                         self.marcas.append({**json.loads(datos), "_marca": marca})

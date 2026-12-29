@@ -165,7 +165,7 @@ def estado_cuenta(page, pagina, numero, clave=None):
 
 def revisar(page, clave, pedidas):
     """Recorre Mis cuentas y devuelve {cuenta_sin_ceros: (texto, clase)} de las cuentas pedidas del tipo."""
-    tipo = normalizar(TIPOS[clave]["nombre"])
+    tipo = normalizar(TIPOS[clave].get("buscar", TIPOS[clave]["nombre"]))
     pendientes = set(pedidas)
     resultados, seguidas = {}, 0
     filas_cuentas(page).first.wait_for(timeout=60000)

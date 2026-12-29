@@ -26,6 +26,7 @@ if exist "%VIEJO%" (
   --hidden-import openpyxl ^
   --hidden-import drive_migf ^
   --hidden-import verificar_pagos_migf ^
+  --hidden-import consultar_deuda_migf ^
   migf.py
 if errorlevel 1 (
   echo !! Fallo PyInstaller: no se cambio nada en "%DESTINO%".

@@ -12,9 +12,10 @@ Automatización con Python + Playwright de "Mi gestión de facturas" de la Inten
 | Archivo | Función | ¿Modifica la cuenta en la Intendencia? |
 |---|---|---|
 | `descargar_facturas_migf.py` | Descarga el PDF de la factura más reciente de cada cuenta | No |
-| `agregar_cuentas_migf.py` | Agrega cuentas de Contribución Inmobiliaria o Tributos Domiciliarios leyendo su planilla | **Sí** |
+| `agregar_cuentas_migf.py` | Agrega cuentas de Contribución, Tributos Domiciliarios, Adicional Mercantil o Saneamiento leyendo su planilla | **Sí** |
 | `eliminar_cuentas_migf.py` | Quita cuentas de la grilla "NO PAGAR o PAGAN LOS PROP." | **Sí, irreversible** |
 | `verificar_pagos_migf.py` | Verificador de pagos: estado de la última factura de cada cuenta de una planilla → copia con columna "Pago" | No |
+| `consultar_deuda_migf.py` | Consultar deuda (Consulta de Deuda Web, otra app): deuda de más de 50 días por cuenta → copia con columna "Deuda" + hoja "Detalle deuda" | No |
 | `gui_migf.py` | Ventana tkinter (barra lateral en la rama `interfaz-barra-lateral`): corre los programas como subprocesos y muestra su salida | — |
 | `migf.py` | Punto de entrada del `.exe`: sin argumentos abre la ventana; `facturas`/`agregar`/`quitar` + opciones = línea de comandos | — |
 | `construir.bat` | Genera el `.exe` con PyInstaller en `dist\` y al final llama a `armar_actualizador.py` | — |
@@ -111,6 +112,39 @@ Opciones de cada programa (detalle en `ayuda` e `INSTRUCCIONES.md`):
   `exploracion/agregar_cuenta_tributos_*`) y ajustar `pruebas/sitio_simulado_agregar_tributos.py` al HTML real.
 - Ventana: la pestaña Agregar tiene opciones de tipo; `configuracion.json` guarda `planilla` (Contribución) y `planilla_tributos`.
 
+### Consultar deuda (desde 2026-12-21, rama local `consultar-deuda`, sale de `interfaz-barra-lateral`)
+
+- Pedido del usuario, dictado paso a paso con capturas del sitio real **https://mi.montevideo.gub.uy/app/consdeudaweb/**
+  ("Consulta de Deuda Web", otra app; mismo login de ID Uruguay, que el usuario hace a mano si lo pide). Asistente de 4
+  etapas por cuenta: "Consentimiento Informado" (Acepto los términos: NO/**SI** → Siguiente) → "Datos de la persona" (Seleccione
+  responsable: **Titular**, que despliega en la misma página los datos del titular ya completos y "Datos de la cuenta a consultar":
+  "N° de cuenta" con placeholder "Introduzca el número de cuenta" → Siguiente) → "Términos y condiciones" (SI → Siguiente; hay un
+  enlace "Anterior") → "Datos de la cuenta": Nº de cuenta, Tipo de cuenta, Descripción de la cuenta, "Deuda por tributo" con un
+  rótulo (VENCIDA) y tabla Desde/Hasta/Deuda/Multas/Recargos/TOTAL (importes "$5,788.39"), "Multa y recargos calculados al:
+  dd/mm/aaaa" y "Para consultar otra cuenta presione **aquí**" (vuelve a empezar).
+- **Trampa**: los nombres de las etapas están siempre visibles en la barra de arriba; para saber en qué etapa se está se usan los
+  títulos propios ("Cláusula de consentimiento", "Seleccione responsable", "Términos y condiciones generales", "Deuda por tributo").
+  Hay dos "SI" y varios "Siguiente": `marcar()`/`siguiente()` usan solo lo visible.
+- **Texto pedido (2026-12-21)**, planilla real `Planillas/Tributos a revisar si esta pagando inquilino.xlsx` (de Drive; 1.ª
+  pestaña "A controlar", encabezado fila 1, 246 cuentas): se completa la columna existente "¿Pagó? / deuda" con "Sin deuda" o
+  "$importe desde dd/mm/aaaa (N días)" (suma de lo no "a vencer", desde la fecha más vieja), "Fecha de control" = hoy, y
+  "Observación" (pedido del usuario: casos especiales, se agrega a lo que había) vía `observacion()`: deuda VENCIDA sin
+  Desde/Hasta (real, cuenta 5159798: "$50.00") o el motivo del error. Lo "a vencer" solo, = "Sin deuda" (sin nota: es lo normal).
+  Sin esas columnas, se agrega "Deuda" al final como antes. Copia en la misma carpeta (Drive: `Planillas/Google Drive/`;
+  no se sube a Drive). Rojo si la deuda más vieja pasa de 50 días, amarillo si no.
+- "Más de 50 días" (`DIAS`, `MIGF_DEUDA_DIAS`): filas cuya fecha **Desde** es de hace más de 50 días; las de rótulo "a vencer" no
+  cuentan (interpretación propia: confirmar con el usuario cuando vea resultados reales). No separa por tipo de cuenta (lo dijo el
+  usuario; quizá cambie cuando defina el formato de la planilla de entrada). Planilla: `verificar_pagos_migf.leer_planilla`
+  (CUENTA CORRIENTE, corta en "NO PAGAR o PAGAN").
+- `migf deuda planilla RUTA | cuentas N... | explorar N` (explorar = captura de cada pantalla). Marca `@@DEUDA {json}`. Ventana:
+  tarea "Consultar deuda" (Ctrl+5), origen planilla (PC o Drive: config `deuda_planilla`, `deuda_planilla_drive`) o cuentas
+  escritas (`deuda_cuentas`); `deuda_resultado`. **Probado en el sitio real el 2026-12-21** (solo lectura, cuenta 844562 dos veces, la
+  2.ª pasando por "aquí": $6,671.15 desde 01/03/2026). Trampas reales: el ícono Font Awesome entra en el nombre accesible ("
+  Siguiente"; botón `boton-siguiente`/`boton-siguiente-paso1`); el campo "Nº de cuenta" (`input_form1:cuentaId`) lo agrega un AJAX
+  ~0,5 s después de marcar Titular y las etiquetas no tienen `for=` (`campo_cuenta` usa placeholder `.or_()` label). Nunca tocar
+  "Cerrar Sesión". Cada "Siguiente" es una navegación completa: leer la página con `evaluar()` (reintenta ante "Execution context
+  was destroyed", error real del usuario 2026-12-21) y `esperar_alguno` también lo tolera. Si falla, pedir `migf deuda explorar <cuenta>` y ajustar `pruebas/sitio_simulado_deuda.py` al HTML real.
+
 ### Adicional Mercantil (desde 2026-12-16)
 
 - Planilla `Planillas/Adicional Mercantil.xlsx`: mismo formato que Tributos (1.ª hoja "DICIEMBRE 2026", fila 2 "PAGAMOS NOSOTROS",
@@ -134,6 +168,22 @@ Opciones de cada programa (detalle en `ayuda` e `INSTRUCCIONES.md`):
 - `agregar verificar`: `de_otro_tributo()` excluye de los "sobrantes" las cuentas de la planilla del otro tributo con el mismo `nombre`
   y las clasificadas como del otro (guarda y restaura TODOS los globales de `usar_tipo`: los tests cambian las rutas).
 - Prueba: `pruebas/sitio_simulado_mercantil.py` (PDF sintéticos con cada concepto). Los tests deben redirigir `d.CLASIFICACION`.
+
+### Saneamiento (desde 2026-12-28, rama `consultar-deuda`)
+
+- Pedido del usuario: cuarto tipo `saneamiento` en `agregar_cuentas_migf.TIPOS`: `nombre` = "Tarifa de saneamiento" (opción del
+  desplegable del sitio, captura del usuario), `titulo` = "Saneamiento", `buscar` = "saneamiento" (lo que se busca en el "Tipo de
+  cuenta" de Mis cuentas al verificar/pagos: **no se sabe aún si ahí dice "TARIFA DE SANEAMIENTO" o "SANEAMIENTO"**),
+  `MIGF_PLANILLA_SANEAMIENTO`, config `planilla_saneamiento`, registros `*_saneamiento.csv`, sin unidad obligatoria.
+- Planilla `Planillas/Saneamiento.xlsx` (24 hojas, se usa la 1.ª "Diciembre 2026"): formato Tributos, corte "NO PAGAR o PAGAN LOS
+  INQUILINOS" en la fila 80. `revisar`: 74 filas, 52 a cargar, 22 omitidas (sin cuenta: celdas combinadas que comparten la
+  cuenta de la fila de arriba, o "hay que crear un saneamiento").
+- Quitar ahora acepta tipo: `eliminar_cuentas_migf.py [tipo] revisar|eliminar ...` (`usar_tipo`; vista previa
+  `vista_previa_eliminar_<tipo>.csv`; registro de bajas común). La ventana tiene selector de tipo en Quitar (config `quitar_tipo`)
+  y corre `quitar <tipo> eliminar N`. Saneamiento: 174 a quitar en la grilla de abajo (no se quitó nada). El control del padrón
+  ("PADRON n" en la descripción de la fila) **no está confirmado para Saneamiento**: si no figura, la baja se niega ("no se quitó").
+- Descargar: "SANEAMIENTO" en la lista de la ventana (filtro parcial). Carpeta = el tipo que muestre el sitio.
+- Falta probar en el sitio real: `migf agregar saneamiento explorar` (formulario) y `cargar 1`.
 
 ### Google Drive (desde 2026-12-14; sus planillas son Hojas de cálculo de Google)
 
@@ -232,6 +282,8 @@ Sitios simulados locales (no tocan el sitio real). Se corren desde la carpeta de
 - `sitio_simulado_mercantil.py` (Tributos vs Adicional Mercantil por los conceptos del PDF: descargar filtrado, verificador con "OJO",
   `de_otro_tributo`).
 - `sitio_simulado_pagos.py` (histórico como el real, "Pagar factura" que no debe tocarse; controla la columna Pago y la 2.ª corrida).
+- `sitio_simulado_deuda.py` (Consulta de Deuda Web: login simulado, 4 etapas con las ocultas en el HTML, deuda vieja/reciente/a vencer/
+  sin deuda/cuenta inexistente; controla la planilla de salida y corre `migf.py deuda cuentas` como proceso aparte).
   Ojo en los mocks: el engranaje debe ser un botón con `title="Gestionar cuenta"` y SIN texto (con texto, el nombre accesible cambia).
 - `sitio_simulado_eliminar.py` (tacho + diálogo de confirmación duplicado), `sitio_simulado_agregar.py` (éxito, rechazo, diálogo, formulario roto),
   `sitio_simulado_agregar_tributos.py` (desplegable de tipos; Tributos sin campo Unidad; registros separados),
@@ -251,7 +303,10 @@ Los mocks deben reflejar el HTML real; si el sitio cambia, actualizarlos con las
   pida: mergear a `main`, `git tag -a vX.Y.Z` en `main`, push del tag, construir el actualizador desde ese commit y
   `publicar_version.py vX.Y.Z "Versión X.Y.Z" notas.md "dist\Actualizar Asistente de Tributos.exe"` (no hay `gh`; usa las credenciales de
   git). Nunca borrar releases viejos: el usuario quiere poder volver a cualquiera (bajando su actualizador).
-- **Rama `interfaz-barra-lateral`** (2026-12-18, sale de `2b15b2d`, sin subir): `gui_migf.py` rehecha como la "opción B" de las propuestas
+- **v1.1.0 (2026-12-21)**: `main` = merge `5a6d6f6` de `interfaz-barra-lateral` (sobre el README del PR); tag `v1.1.0` + Release
+  con el actualizador (armado en un worktree temporal con junction a `.venv`; borrar la junction con `rmdir` ANTES de
+  `git worktree remove --force`, si no se borra el venv real). v1.0.0 = interfaz vieja de pestañas.
+- **Rama `interfaz-barra-lateral`** (2026-12-18, sale de `2b15b2d`; mergeada en v1.1.0): `gui_migf.py` rehecha como la "opción B" de las propuestas
   de interfaz (el usuario la pidió en rama aparte para poder deshacerla). Barra lateral oscura (tareas con Ctrl+1..4 e insignia roja
   de pendientes en Agregar; accesos a Planillas/facturas/registros), columna central con una vista por tarea (`self.vistas`,
   `mostrar_vista`, config `vista`), registro abajo en un PanedWindow (Ctrl+L), barra de estado con avance determinado (`== i/N`,

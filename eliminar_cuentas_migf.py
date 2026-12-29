@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """
 Quita de "Mi gestión de facturas" las cuentas que en la planilla están en la grilla
-"NO PAGAR o PAGAN LOS PROP.". Nunca quita cuentas que no estén en esa grilla.
+"NO PAGAR o PAGAN LOS ..." (PROP. en Contribución, INQUILINOS en Saneamiento). Nunca quita cuentas que no
+estén en esa grilla. El tipo de cuenta va primero (contribucion si no se indica):
+    python eliminar_cuentas_migf.py saneamiento revisar
 
 Uso:
     python eliminar_cuentas_migf.py revisar                 # sin navegador: qué se quitaría
@@ -16,7 +18,8 @@ import sys
 
 from playwright.sync_api import TimeoutError as PWTimeout
 
-from agregar_cuentas_migf import RESULTADOS, escribir_csv, leer_planilla, sesion_perdida
+import agregar_cuentas_migf as alta
+from agregar_cuentas_migf import RESULTADOS, TIPOS, escribir_csv, leer_planilla, sesion_perdida, usar_tipo
 from descargar_facturas_migf import (
     START_URL, cambiar_pagina, completar_credenciales, detener_pedido, ejecutar, esperar_login_completo,
     filas_cuentas, ir_a, ir_a_pagina, lanzar_navegador, listar_cuentas, pagina_actual, paginador, sync_playwright,
@@ -54,6 +57,7 @@ def revisar():
     a_quitar, descartadas = objetivos()
     previa = [{**f, "estado": "quitar", "nota": ""} for f in a_quitar.values()] + descartadas
     escribir_csv(VISTA_PREVIA, sorted(previa, key=lambda f: f["fila"]))
+    print(f">> {alta.TITULO} · planilla {alta.PLANILLA.name}.")
     print(f">> Cuentas a quitar: {len(a_quitar)}   Filas que no se pueden identificar: {len(descartadas)}")
     print(f">> Detalle en {VISTA_PREVIA}. No se modificó nada.")
 
@@ -144,7 +148,10 @@ def eliminar(page, pendientes):
 
 
 AYUDA = """eliminar_cuentas_migf.py: quita de "Mi gestión de facturas" las cuentas que en la planilla están
-en la grilla "NO PAGAR o PAGAN LOS PROP.". Nunca quita cuentas que no estén en esa grilla.
+en la grilla "NO PAGAR o PAGAN LOS ...". Nunca quita cuentas que no estén en esa grilla.
+
+Tipo de cuenta (opcional, va primero; mismas planillas que agregar_cuentas_migf.py):
+  contribucion (si no se indica), tributos, mercantil o saneamiento.
 
 Opciones:
   revisar                    Sin abrir el navegador: muestra qué cuentas se quitarían.
@@ -158,6 +165,7 @@ Resultados en resultados/cuentas_eliminadas.csv.
 Ejemplos:
   python eliminar_cuentas_migf.py revisar
   python eliminar_cuentas_migf.py eliminar 242607
+  python eliminar_cuentas_migf.py saneamiento eliminar 2753259
   python eliminar_cuentas_migf.py eliminar 242607 242608
   python eliminar_cuentas_migf.py eliminar todas
 """
@@ -168,6 +176,12 @@ def main():
     if args[:1] in (["ayuda"], ["--ayuda"], ["-h"], ["--help"], ["help"]):
         print(AYUDA)
         return
+    global VISTA_PREVIA
+    if args[:1] and args[0] in TIPOS:
+        clave = args.pop(0)
+        usar_tipo(clave)
+        if clave != "contribucion":
+            VISTA_PREVIA = RESULTADOS / f"vista_previa_eliminar_{clave}.csv"
     if args == ["revisar"]:
         revisar()
         return
@@ -180,7 +194,8 @@ def main():
     if not todas:
         ajenas = [c for c in pedidas if c not in a_quitar]
         if ajenas:
-            sys.exit(f">> No están en la grilla \"NO PAGAR o PAGAN LOS PROP.\": {', '.join(ajenas)}. "
+            sys.exit(f">> No están en la grilla \"NO PAGAR o PAGAN LOS ...\" de la planilla de {alta.TITULO}: "
+                     f"{', '.join(ajenas)}. "
                      "No se quitó nada.")
         a_quitar = {c: a_quitar[c] for c in pedidas}
     elif input(f">> Se van a quitar hasta {len(a_quitar)} cuentas. Escriba SI para continuar: ") != "SI":
