@@ -21,7 +21,7 @@ Automatización con Python + Playwright de "Mi gestión de facturas" de la Inten
 | `construir.bat` | Genera el `.exe` con PyInstaller en `dist\` y al final llama a `armar_actualizador.py` | — |
 | `actualizador_migf.py` / `armar_actualizador.py` | Actualizador de un solo archivo `dist\Actualizar Asistente de Tributos.exe` (ver "Empaquetado") | — |
 | `INSTRUCCIONES.md` | Manual para el personal (mantenerlo al día cuando cambie el comportamiento) | — |
-| `pruebas/` | Sitios simulados y pruebas (ver abajo) | — |
+| `pruebas/`, `correr_pruebas.bat` | Unit tests (`pruebas/unitarias`, pytest) y sitios simulados; el .bat corre todo y resume (ver "Pruebas") | — |
 | `.claude/skills/desktop-ui-expert/` | Skill del proyecto (pedida por el usuario el 2026-12-17) para diseñar UI de escritorio; usarla al tocar `gui_migf.py` | — |
 
 Cada programa tiene `ayuda` (`python <programa>.py ayuda`). El `.exe` se llama
@@ -274,6 +274,24 @@ de PyInstaller (modo carpeta, no archivo único, ayuda).
 
 ## Pruebas (`pruebas/`)
 
+**Todo junto (desde 2026-12-29, rama `pruebas-unitarias`)**: `correr_pruebas.bat [rapidas | palabra...]` →
+`pruebas/correr_pruebas.py`: primero los unit tests y después cada simulada (lista `SIMULADAS`, con sus args/entorno), cada una
+con límite de 450 s, y una tabla OK/FALLA/salteada con las últimas líneas de las que fallan (logs en una carpeta temporal).
+Las simuladas corren **de a 4 a la vez** (`MIGF_PRUEBAS_A_LA_VEZ`; primero las lentas según los segundos aproximados de la lista):
+todo tarda ~4,5 min en vez de ~15 (lo lento son las pausas fijas del programa para el sitio real, que no se tocaron). Las marcadas
+"aparte" (Drive y las dos de la ventana: escriben en `resultados/` y `configuracion.json`) van después, de a una, con copia y
+restauración de esos datos. **Toda simulada debe terminar con `RESULTADO: OK|FALLA|SALTEADA`**: el runner se basa en eso (sin esa
+línea = FALLA). Al agregar una prueba nueva, sumarla a `SIMULADAS` (si usa datos del proyecto, como "aparte"; si no, debe usar solo
+su carpeta temporal y un puerto libre). Correrlo antes de cada versión.
+
+**Unit tests** (`pruebas/unitarias/`, pytest instalado solo en `.venv`, no va al exe; `pytest.ini` apunta ahí): `test_planillas.py`
+(extraer_unidad, leer_planilla de Saneamiento con celdas combinadas/sin cuenta/repetidas/corte, unidad obligatoria en
+Contribución, registro y `ultimo_estado`, `objetivos` de quitar, planilla de pagos/deuda, TIPOS consistentes), `test_deuda.py`
+(importe, fecha, `interpretar` con fecha fija, límite de `DIAS`, `observacion`, `guardar_planilla` en formato real y sin columnas),
+`test_facturas.py` (texto_pdf con PDF sintéticos, clase_factura, carpetas, `describir` de pagos, que la ventana y las ayudas
+conozcan todos los tipos). La fixture `tipo(clave, planilla)` de `conftest.py` redirige registros a `tmp_path` y restaura
+`usar_tipo("contribucion")`. Al agregar un tipo o una regla de planilla, sumar casos acá.
+
 Sitios simulados locales (no tocan el sitio real). Se corren desde la carpeta del proyecto:
 `.venv\Scripts\python.exe pruebas\<archivo>.py "<carpeta_del_proyecto>" "<carpeta_temporal>" [args]`
 - `sitio_simulado_descargar.py` (paginación, engranaje con título oculto, histórico, PDF por POST; args: nada, `tributos`, o `cuenta 1001 1007`;
@@ -306,6 +324,10 @@ Los mocks deben reflejar el HTML real; si el sitio cambia, actualizarlos con las
 - **v1.1.0 (2026-12-21)**: `main` = merge `5a6d6f6` de `interfaz-barra-lateral` (sobre el README del PR); tag `v1.1.0` + Release
   con el actualizador (armado en un worktree temporal con junction a `.venv`; borrar la junction con `rmdir` ANTES de
   `git worktree remove --force`, si no se borra el venv real). v1.0.0 = interfaz vieja de pestañas.
+- **v1.1.1 (2026-12-29, pedido del usuario)**: `main` = merge `621fbd3` de `consultar-deuda` (Consultar deuda + Saneamiento) +
+  `0eef561` (README y `ejemplos/Ejemplo - Saneamiento.xlsx`); tag `v1.1.1` + Release con el actualizador (mismo procedimiento:
+  worktree temporal; la junction se creó con `New-Item -ItemType Junction` de PowerShell, `mklink` desde Git Bash falla).
+  Rama `consultar-deuda` también subida.
 - **Rama `interfaz-barra-lateral`** (2026-12-18, sale de `2b15b2d`; mergeada en v1.1.0): `gui_migf.py` rehecha como la "opción B" de las propuestas
   de interfaz (el usuario la pidió en rama aparte para poder deshacerla). Barra lateral oscura (tareas con Ctrl+1..4 e insignia roja
   de pendientes en Agregar; accesos a Planillas/facturas/registros), columna central con una vista por tarea (`self.vistas`,

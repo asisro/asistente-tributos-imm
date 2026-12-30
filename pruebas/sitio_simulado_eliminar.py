@@ -36,3 +36,8 @@ with sync_playwright() as pw:
     print("quedan:", g.evaluate("data"))
     b.close()
 print(e.REGISTRO.read_text(encoding="utf-8-sig"))
+import csv
+estados = {r["cuenta"]: r["estado"] for r in csv.DictReader(e.REGISTRO.open(encoding="utf-8-sig"), delimiter=";")}
+esperado = {"1003": "eliminada", "1009": "eliminada", "1010": "revisar", "1011": "eliminada",
+            "1015": "no se quitó", "1024": "eliminada", "4444": "no encontrada"}
+print("RESULTADO:", "OK" if estados == esperado else f"FALLA {estados}")

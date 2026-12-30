@@ -197,19 +197,31 @@ avisa que falta iniciar sesión.
 ### Pruebas
 
 No se prueba contra el sitio real: hace falta un login personal, y agregar o quitar cuentas cambia datos de
-verdad. En `pruebas/` hay **sitios simulados**: pequeños servidores web locales que reproducen el HTML real
-(tomado de capturas), con sus trampas: títulos ocultos, paginado, diálogos duplicados y PDF por formulario.
-Cada prueba corre el programa contra el simulado y controla el resultado:
+verdad. Hay dos niveles:
+
+- **Unit tests** (`pruebas/unitarias/`, con **pytest**): la lógica sin navegador. Prueban cómo se leen las
+  planillas, qué filas se omiten y por qué, la unidad que se saca de la dirección, el texto de la deuda, la
+  columna "Pago", el texto de los PDF y que todos los tipos de tributo estén en todos lados. Tardan un par de segundos.
+- **Sitios simulados** (`pruebas/sitio_simulado_*.py`, `pruebas/prueba_*.py`): pequeños servidores web locales
+  que reproducen el HTML real (tomado de capturas), con sus trampas: títulos ocultos, paginado, diálogos
+  duplicados, PDF por formulario y páginas que se recargan. Cada prueba corre el programa de verdad con un
+  navegador y termina con `RESULTADO: OK` o `RESULTADO: FALLA`.
+
+Para correr todo y ver un resumen:
 
 ```
-.venv\Scripts\python.exe pruebas\sitio_simulado_descargar.py "<carpeta del proyecto>" "<carpeta temporal>"
+correr_pruebas.bat              todas (unos 5 minutos)
+correr_pruebas.bat rapidas      solo los unit tests
+correr_pruebas.bat deuda        solo las que tienen "deuda" en el nombre
 ```
+
+Conviene correrlo antes de cada versión nueva.
 
 ### Preparar el entorno de desarrollo
 
 ```
 python -m venv .venv
-.venv\Scripts\pip install playwright openpyxl pyinstaller
+.venv\Scripts\pip install playwright openpyxl pyinstaller pytest
 .venv\Scripts\python.exe gui_migf.py        # abre la ventana
 construir.bat                               # arma dist\ con el .exe y el actualizador
 ```
