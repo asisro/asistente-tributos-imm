@@ -26,8 +26,11 @@ with sync_playwright() as p:
     c = p.chromium.launch_persistent_context(str(out / "perfil_prueba"), headless=False, accept_downloads=True)
     g = c.pages[0]
     g.goto(f"http://127.0.0.1:{srv.server_port}/")
+    bien = []
     for intento in (1, 2):
         d = m.guardar_factura(g, m.enlace_factura(g), out / f"factura{intento}")
         print(intento, d.name, d.read_bytes(), "pestañas abiertas:", len(c.pages))
+        bien.append(d.read_bytes() == b"%PDF-1.4 prueba" and len(c.pages) == 1)
     c.close()
 srv.shutdown()
+print("RESULTADO:", "OK" if all(bien) else "FALLA")

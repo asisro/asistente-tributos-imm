@@ -42,3 +42,13 @@ omit = [{"fila": 9, **base, "cuenta": "", "estado": "omitir", "nota": "cuenta va
 a.anotar_omitidas(omit); a.anotar_omitidas(omit)
 print(a.REGISTRO.read_text(encoding="utf-8-sig"))
 print("confirmaciones enviadas:", posts.count("/confirmar"), "| agregadas:", a.ya_agregadas(), "| intentadas:", sorted(a.ya_intentadas()))
+estados = {}
+for r in csv.DictReader(a.REGISTRO.open(encoding="utf-8-sig"), delimiter=";"):
+    estados.setdefault(r["cuenta"], []).append(r["estado"])
+ok = (posts.count("/confirmar") == 0                        # nunca se confirma "la cuenta está dada de baja"
+      and a.ya_agregadas() == {"7", "3"}                    # "ya está registrada" cuenta como agregada
+      and estados.get("8") == ["revisar"]                   # cartel de éxito de OTRA cuenta: no es éxito
+      and estados.get("1") == ["rechazada"] * 2 and estados.get("2") == ["rechazada"] * 2
+      and estados.get("") == ["omitida"]                    # la omitida se anota una sola vez
+      and sorted(a.ya_intentadas()) == ["1", "2", "3", "7", "8"])
+print("RESULTADO:", "OK" if ok else "FALLA")

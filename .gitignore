@@ -16,3 +16,6 @@ Planillas/*
 configuracion.json
 detener.flag
 respaldo_datos_exe/
+
+# Pruebas
+.pytest_cache/

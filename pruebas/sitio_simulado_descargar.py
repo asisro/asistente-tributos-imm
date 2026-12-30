@@ -55,17 +55,32 @@ with sync_playwright() as pw:
         (m.descargar(g, numeros=sys.argv[4:]) if sys.argv[3:4] == ['cuenta'] else m.descargar(g, *(sys.argv[3:])))
         return {k: v for k, v in m.CONTEO.items() if k != "otro_tributo"}  # ese se prueba en sitio_simulado_mercantil
     primera = correr()
+    repetir_ok = True
     if os.environ.get("PRUEBA_REPETIR"):  # otra vez sobre la misma carpeta: saltear y después sobrescribir
         salteo = correr()
         m.SOBRESCRIBIR = True
         reemplazo = correr()
         n = primera["bajadas"]
         print("\nConteos:", primera, salteo, reemplazo)
-        print("REPETIR:", "OK" if n and salteo == {"bajadas": 0, "salteadas": n, "sobrescritas": 0}
-              and reemplazo == {"bajadas": 0, "salteadas": 0, "sobrescritas": n} else "FALLA")
+        repetir_ok = bool(n and salteo == {"bajadas": 0, "salteadas": n, "sobrescritas": 0}
+                          and reemplazo == {"bajadas": 0, "salteadas": 0, "sobrescritas": n})
+        print("REPETIR:", "OK" if repetir_ok else "FALLA")
     print("\nPestañas nuevas abiertas durante la corrida:", len(abiertas), "(debe ser 0)")
     print("Pestañas abiertas al terminar:", len(c.pages), "(debe ser 1)")
     print("Capturas tomadas:", capturas or "ninguna")
+    pestanas_ok = not abiertas and len(c.pages) == 1
     b.close()
-print("\nPDF:", sorted(str(f.relative_to(salida)) for f in salida.rglob("*.pdf")))
+pdfs = sorted(str(f.relative_to(salida)) for f in salida.rglob("*.pdf"))
+print("\nPDF:", pdfs)
 srv.shutdown()
+# Cuentas 1000..1011: pares = Contribución, impares = Tributos. Qué PDF tienen que quedar según los argumentos.
+if sys.argv[3:4] == ["cuenta"]:
+    esperadas = {int(n) for n in sys.argv[4:] if n.isdigit() and 1000 <= int(n) <= 1011}
+elif sys.argv[3:4]:
+    filtro = m.normalizar(sys.argv[3])
+    esperadas = {c for c in range(1000, 1012) if filtro in ("tributos domiciliarios" if c % 2 else "contribucion inmobiliaria")}
+else:
+    esperadas = set(range(1000, 1012))
+bajadas = {int(Path(p).name.split("_")[0]) for p in pdfs}
+ok = bajadas == esperadas and pestanas_ok and not capturas and repetir_ok
+print("RESULTADO:", "OK" if ok else f"FALLA (se esperaban {sorted(esperadas)})")
